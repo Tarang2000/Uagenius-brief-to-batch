@@ -1,6 +1,6 @@
 # UAgenius · brief to test batch (prototype)
 
-An agent that turns a mobile game UA brief into a test batch of video ads: 3 concepts, 5 hooks, 2 formats (15s 9:16 and 30s 16:9) = 10 ads. The strategist approves the plan and budget once, then reviews only the ads the agent flags.
+An agent that turns a mobile game UA brief into a test batch of video ads. By default 3 concepts, 5 hooks, 2 formats (15s 9:16 and 30s 16:9) = 10 ads; the strategist can set hook ideas, variants per hook, concepts, formats, rounds and quality (Draft / Standard / High). The strategist approves the plan and budget once, then reviews only the ads the agent flags.
 
 Every generation step is a real model call through OpenRouter:
 
@@ -12,8 +12,16 @@ Every generation step is a real model call through OpenRouter:
 | Hook clips (4s) | google/veo-3.1-fast |
 | Body clips (8s/6s) | google/veo-3.1-lite (fallback: bytedance/seedance-2.0-mini, then a pan on the keyframe) |
 | Voiceover | elevenlabs/eleven-flash-v2.5 |
+| Music | google/lyria-3-clip-preview, then lyria-3-pro-preview (fallback: a bundled loop) |
 
-Code, not models, owns timing, captions (libass), the end card, the music bed (a bundled synthesized loop) and loudness (-14 LUFS). The trend panel is labelled sample data and the performance results are mocked, by design.
+Code, not models, owns timing, captions (libass), the end card, music mixing and loudness (-14 LUFS). The trend panel is labelled sample data and the performance results are mocked, by design.
+
+## Also in the prototype
+
+- Brief box: image and document uploads (PDF, Word, TXT, MD, CSV) and store-URL reading.
+- Stated assumptions with one-click redo, review comments that become scene edits, a credit balance with insight credits.
+- Feedback after launch, checked against results, playbooks and trends, with follow-up questions.
+- Demo mode (default) replays a real batch for free; Live calls the models.
 
 ## Setup
 
