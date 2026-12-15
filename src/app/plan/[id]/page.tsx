@@ -49,27 +49,29 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
     const t = setInterval(async () => {
       const st = await load();
       if (!st?.scenes) return;
+      const demo = !!st.plan.critic?.demo_source;
+      const sceneConc = demo ? 12 : SCENE_CONC, renderConc = demo ? 5 : RENDER_CONC, pollGap = demo ? 2500 : 8000;
       const order = st.ads.flatMap((a) => a.scene_keys);
       const rank = (k: string) => { const i = order.indexOf(k); return i < 0 ? 999 : i; };
       const running = [...inflight.current].filter((k) => k.startsWith("run:")).length + st.scenes.filter((x) => x.status === "generating").length;
       const pending = st.scenes.filter((x) => x.status === "pending" && !inflight.current.has(`run:${x.id}`)).sort((a, b) => rank(a.key) - rank(b.key));
-      for (const sc of pending.slice(0, Math.max(0, SCENE_CONC - running))) {
+      for (const sc of pending.slice(0, Math.max(0, sceneConc - running))) {
         inflight.current.add(`run:${sc.id}`);
         post(`/api/scene/${sc.id}/run`).finally(() => inflight.current.delete(`run:${sc.id}`));
       }
       for (const sc of st.scenes.filter((x) => x.status === "generating")) {
         const k = `poll:${sc.id}`;
-        if (inflight.current.has(k) || Date.now() - (lastPoll.current.get(sc.id) ?? 0) < 8000) continue;
+        if (inflight.current.has(k) || Date.now() - (lastPoll.current.get(sc.id) ?? 0) < pollGap) continue;
         inflight.current.add(k); lastPoll.current.set(sc.id, Date.now());
         post(`/api/scene/${sc.id}/poll`).finally(() => inflight.current.delete(k));
       }
       const ready = (a: Ad) => a.scene_keys.every((k) => { const sc = st.scenes.find((x) => x.key === k); return sc && (sc.status === "done" || sc.status === "fallback"); });
       const rendering = st.ads.filter((a) => a.status === "rendering").length;
-      for (const a of st.ads.filter((a) => a.status === "pending" && ready(a) && !inflight.current.has(`render:${a.id}`)).slice(0, Math.max(0, RENDER_CONC - rendering))) {
+      for (const a of st.ads.filter((a) => a.status === "pending" && ready(a) && !inflight.current.has(`render:${a.id}`)).slice(0, Math.max(0, renderConc - rendering))) {
         inflight.current.add(`render:${a.id}`);
         post(`/api/ad/${a.id}/render`).finally(() => inflight.current.delete(`render:${a.id}`));
       }
-    }, 4000);
+    }, s?.plan.critic?.demo_source ? 2000 : 4000);
     return () => clearInterval(t);
   }, [s?.plan.status, auto, load]); // eslint-disable-line react-hooks/exhaustive-deps
 
