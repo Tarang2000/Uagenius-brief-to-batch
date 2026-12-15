@@ -6,7 +6,7 @@ import { ArrowRight, Paperclip, ImagePlus, Loader2, FileText, Wand2, Clapperboar
 import { HOOK_TEMPLATES } from "@/lib/templates";
 import { HOOK_TRENDS, INTEL_SOURCE } from "@/lib/intel";
 import { useClient } from "@/components/useClient";
-import { DEFAULT_CONFIG, FMT, FmtKey, LIMITS, normConfig, quickEstimate, BatchConfig } from "@/lib/config";
+import { DEFAULT_CONFIG, FMT, FmtKey, LIMITS, normConfig, quickEstimate, BatchConfig, QUALITY, Quality } from "@/lib/config";
 import BatchCard from "@/components/BatchCard";
 import AgentSteps from "@/components/AgentSteps";
 
@@ -173,6 +173,15 @@ export default function Home() {
                     </button>
                   );
                 })}
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="mr-1 text-xs font-semibold text-muted">Quality</span>
+                <div className="flex rounded-full border border-line p-0.5">
+                  {(Object.keys(QUALITY) as Quality[]).map((q) => (
+                    <button key={q} title={QUALITY[q].hint} onClick={() => setC({ quality: q })} className={`rounded-full px-3 py-1 text-xs font-medium ${cfg.quality === q ? "bg-ink text-white" : "text-muted hover:text-brand"}`}>{QUALITY[q].label}</button>
+                  ))}
+                </div>
+                <span className="text-[11px] text-muted">{QUALITY[cfg.quality].hint}</span>
               </div>
               <div className="mt-3 grid gap-3 sm:grid-cols-2">
                 <Stepper label="Test rounds" hint="next round plans from results" v={cfg.rounds} lim={LIMITS.rounds} on={(rounds) => setC({ rounds })} />

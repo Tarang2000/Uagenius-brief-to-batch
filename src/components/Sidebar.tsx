@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Sparkles, Wand2, Layers, Palette, TrendingUp, BookMarked, Users, ChevronsUpDown } from "lucide-react";
+import { Sparkles, Wand2, Layers, Palette, TrendingUp, BookMarked, Users, ChevronsUpDown, Coins, Gift } from "lucide-react";
 import { getClientId, setClientId } from "./useClient";
 
 const NAV = [
@@ -30,6 +30,9 @@ export default function Sidebar() {
   const path = usePathname();
   const [clients, setClients] = useState<{ id: string; name: string; brand: { game: string } }[]>([]);
   const [current, setCurrent] = useState("");
+  const [cr, setCr] = useState<{ balance: number; included: number; used: number; earned: number; cap: number; parts: { shared: number; verdicts: number; playbooks: number } } | null>(null);
+  // Refreshes on every page change so the balance moves as batches render and insights are shared.
+  useEffect(() => { fetch("/api/credits", { cache: "no-store" }).then((r) => r.json()).then((d) => !d.error && setCr(d)).catch(() => {}); }, [path]);
   useEffect(() => {
     const load = () => fetch("/api/clients", { cache: "no-store" }).then((r) => r.json()).then((d) => {
       const list = d.clients ?? [];
@@ -68,6 +71,16 @@ export default function Sidebar() {
           <div className="text-[11px] font-semibold uppercase tracking-wider text-white/60">Workspace</div>
           <div className="mt-1 font-display font-bold">Pixel Growth Agency</div>
           <div className="mt-0.5 text-xs text-white/60">Agency plan · {clients.length} client{clients.length === 1 ? "" : "s"}</div>
+          {cr && (
+            <div className="mt-3 space-y-2 border-t border-white/10 pt-3">
+              <div className="flex items-center justify-between text-xs"><span className="flex items-center gap-1.5 text-white/70"><Coins className="h-3.5 w-3.5" /> Ad credits</span><b className="font-display text-base">{cr.balance}</b></div>
+              <div className="h-1.5 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-[#b9a6ff] to-[#ffb199]" style={{ width: `${Math.min(100, (cr.balance / (cr.included + cr.cap)) * 100)}%` }} /></div>
+              <div className="text-[11px] text-white/50">{cr.used} used of {cr.included} this month</div>
+              <div className="flex items-center justify-between text-[11px]" title={`${cr.parts.shared} shared results · ${cr.parts.verdicts} confirmed verdicts (4 = 1 ad) · ${cr.parts.playbooks} reused playbooks (2 each). Cap ${cr.cap}.`}>
+                <span className="flex items-center gap-1.5 text-[#7fe0c4]"><Gift className="h-3.5 w-3.5" /> Earned from shared results</span><b>+{cr.earned}<span className="font-normal text-white/50">/{cr.cap}</span></b>
+              </div>
+            </div>
+          )}
         </div>
         <div className="px-2 text-[11px] leading-relaxed text-muted">Prototype for the UAgenius PM assignment. Live mode calls real models via OpenRouter.</div>
       </div>

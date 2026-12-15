@@ -1,6 +1,7 @@
 import { db } from "@/lib/supabase";
 import { ok, fail, Ctx } from "@/lib/http";
-import { estimateCost, Plan } from "@/lib/agent";
+import { estimateCost, Plan, Brand } from "@/lib/agent";
+import { statedAssumptions } from "@/lib/assumptions";
 export const dynamic = "force-dynamic";
 
 export async function GET(_: Request, { params }: Ctx) {
@@ -17,12 +18,13 @@ export async function GET(_: Request, { params }: Ctx) {
     ]);
     const spent = (events ?? []).reduce((a, e) => a + Number(e.cost ?? 0), 0);
     const byKind: Record<string, { n: number; cost: number; ms: number }> = {};
-    for (const e of events ?? []) {
+    for (const e of (events ?? []).filter((x) => x.kind !== "comment")) {
       const k = e.kind.split(".")[0];
       byKind[k] ??= { n: 0, cost: 0, ms: 0 };
       byKind[k].n++; byKind[k].cost += Number(e.cost ?? 0); byKind[k].ms += e.ms ?? 0;
     }
     const est = plan.plan ? estimateCost(plan.plan as Plan) : null;
-    return ok({ plan, scenes, ads, events, results, spent, byKind, est });
+    const stated = statedAssumptions(plan.clients?.brand as Brand, plan.critic, plan.brief ?? "", plan.status === "approved");
+    return ok({ plan, scenes, ads, events, results, spent, byKind, est, stated });
   } catch (e) { return fail(e); }
 }

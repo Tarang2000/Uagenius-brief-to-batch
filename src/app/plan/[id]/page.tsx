@@ -6,7 +6,7 @@ import { HOOK_TEMPLATES } from "@/lib/templates";
 import AgentSteps from "@/components/AgentSteps";
 import { ArrowLeft, Check, CheckCircle2, ChevronRight, Clapperboard, Coins, Download, FileText, Flag, LineChart, Loader2, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, Timer, Wand2, Wand, X, AlertTriangle, Info, BookMarked, Upload } from "lucide-react";
 import type { Plan } from "@/lib/agent";
-import { normConfig, FMT } from "@/lib/config";
+import { normConfig, FMT, QUALITY } from "@/lib/config";
 import type { FeedbackItem, Verdict } from "@/lib/learnings";
 import { MessageSquareText, HelpCircle } from "lucide-react";
 
@@ -15,7 +15,8 @@ type Ad = { id: string; hook_id: string; concept_id: string; format: string; sce
 type Check = { level: string; msg: string };
 type State = {
   plan: { id: string; brief: string; status: string; plan: Plan; critic: { score: number; summary: string; issues: { target: string; issue: string; fix: string; must_fix: boolean }[]; checks: Check[]; revised: boolean; demo_source?: string; inputs?: { source: string; genre: string; trends: number; creatives: number; benchmarks: number; winners: number; uploads?: { kind: string; name: string; url: string; chars?: number }[]; pages?: { url: string; ok: boolean; title?: string }[] } }; est_cost: number; budget_cap: number; created_at: string; approved_at: string | null; parent_id: string | null; clients: { id: string; name: string; brand: { game: string; cta: string }; memory?: { feedback?: FeedbackItem[] } } };
-  scenes: Scene[]; ads: Ad[]; events: { kind: string; model: string; cost: number; ms: number; created_at: string }[]; results: unknown[];
+  scenes: Scene[]; ads: Ad[]; events: { id?: number; kind: string; model: string; cost: number; ms: number; created_at: string; detail?: Record<string, string> }[]; results: unknown[];
+  stated?: { text: string; send: string; action?: "brand" | "rerender" | "replan" }[];
   spent: number; byKind: Record<string, { n: number; cost: number; ms: number }>; est: { total: number; perAd: number; video: number; images: number; voice: number; checks: number; ads: number } | null;
 };
 
@@ -120,6 +121,27 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
       {s.plan.critic?.demo_source && <p className="flex items-center gap-2 rounded-xl border border-amber/30 bg-amber-soft px-4 py-2.5 text-sm"><Info className="h-4 w-4 shrink-0 text-amber" /><span><b>Demo mode.</b> This batch replays the assets, QA results and measured costs of a real run, so you can test the whole journey. No models are called and nothing is spent.</span></p>}
       {err && <p className="flex items-center gap-2 rounded-xl bg-rose-soft p-3 text-sm text-rose"><AlertTriangle className="h-4 w-4" /> {err}</p>}
 
+      {(s.stated ?? []).length > 0 && (
+        <section className="rounded-2xl border border-line bg-white px-5 py-4">
+          <div className="label">What the agent assumed · nothing is blocked</div>
+          <ul className="mt-2 space-y-2 text-sm">
+            {s.stated!.map((a, i) => (
+              <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Info className="h-4 w-4 shrink-0 text-amber" />
+                <span><b>Assumed:</b> {a.text} <span className="text-muted">{a.send}</span></span>
+                {a.action === "brand" && <Link href="/brand" className="text-xs font-semibold text-brand">Open brand kit</Link>}
+                {a.action === "replan" && <Link href="/" className="text-xs font-semibold text-brand">New batch</Link>}
+                {a.action === "rerender" && readyAds.length > 0 && (
+                  <button className="text-xs font-semibold text-brand disabled:opacity-50" disabled={!!busy} onClick={() => act("rerender", async () => { for (const ad of readyAds) await post(`/api/ad/${ad.id}/render`); return {}; })}>
+                    {busy === "rerender" ? "Re-rendering…" : `Redo ${readyAds.length} ads`}
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat icon={Clapperboard} label="Ads ready" value={approved ? `${readyAds.length}/${s.ads.length}` : "–"} sub={approved ? `${doneScenes}/${s.scenes.length} clips` : "after approval"} tint="brand" />
         <Stat icon={Coins} label={approved ? "Spent" : "Estimate"} value={`$${(approved ? s.spent : s.est?.total ?? 0).toFixed(2)}`} sub={readyAds.length ? `$${(s.spent / readyAds.length).toFixed(2)} per ad` : `$${s.est?.perAd.toFixed(2)} per ad est.`} tint="coral" />
@@ -167,6 +189,7 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
                   <span className="pill bg-white">{p.concepts.length} concept{p.concepts.length > 1 ? "s" : ""}</span>
                   <span className="pill bg-white">{c.ideas} hook ideas × {c.variants} variant{c.variants > 1 ? "s" : ""} = {p.hooks.length} hooks</span>
                   <span className="pill bg-white">{fm}</span>
+                  <span className="pill bg-white" title={QUALITY[c.quality].hint}>{QUALITY[c.quality].label} quality</span>
                   <span className="pill bg-white">{p.hooks.length * c.formats.length} ads</span>
                   <span className="pill bg-white">{c.rounds} round{c.rounds > 1 ? "s" : ""} planned</span>
                   <span className="pill bg-white">{c.perWinner} variants per winner</span>
@@ -364,14 +387,16 @@ function Review({ s, p, planId, reload }: { s: State; p: Plan; planId: string; r
         </div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {list.map((a) => <AdCard key={a.id} ad={a} p={p} scenes={s.scenes} planId={planId} reload={reload} fb={(s.plan.clients.memory?.feedback ?? []).filter((f) => f.ad_id === a.id).at(-1)} />)}
+        {list.map((a) => <AdCard key={a.id} ad={a} p={p} scenes={s.scenes} planId={planId} reload={reload} fb={(s.plan.clients.memory?.feedback ?? []).filter((f) => f.ad_id === a.id).at(-1)} comments={s.events.filter((e) => e.kind === "comment" && e.detail?.ad_id === a.id).map((e) => ({ author: e.detail!.author, text: e.detail!.text, scene_key: e.detail!.scene_key, at: e.created_at }))} />)}
       </div>
       {list.length === 0 && <div className="card text-center text-sm text-muted">Nothing here.</div>}
     </div>
   );
 }
 
-function AdCard({ ad, p, scenes, planId, reload, fb }: { ad: Ad; p: Plan; scenes: Scene[]; planId: string; reload: () => Promise<unknown>; fb?: FeedbackItem }) {
+type Comment = { author: string; text: string; scene_key?: string; at: string };
+
+function AdCard({ ad, p, scenes, planId, reload, fb, comments = [] }: { ad: Ad; p: Plan; scenes: Scene[]; planId: string; reload: () => Promise<unknown>; fb?: FeedbackItem; comments?: Comment[] }) {
   const h = p.hooks.find((x) => x.id === ad.hook_id);
   const [edit, setEdit] = useState(false);
   const [sceneKey, setSceneKey] = useState(ad.scene_keys[0]);
@@ -438,6 +463,7 @@ function AdCard({ ad, p, scenes, planId, reload, fb }: { ad: Ad; p: Plan; scenes
             </div>
           </div>
         )}
+        {ad.status === "ready" && <Comments ad={ad} mine={mine} comments={comments} reload={reload} onUse={(c) => { setSceneKey(c.scene_key || ad.scene_keys[0]); setInstr(c.text); setEdit(true); }} />}
         {ad.status === "ready" && ad.approved !== null && <Feedback adId={ad.id} fb={fb} reload={reload} />}
         {edit && (
           <div className="mt-3 space-y-2 rounded-2xl bg-canvas p-3">
@@ -606,6 +632,51 @@ function Feedback({ adId, fb, reload }: { adId: string; fb?: FeedbackItem; reloa
       <p className="text-[11px] text-muted">We check this against the ad&apos;s results, this client&apos;s playbooks and market data. If it disagrees, we&apos;ll ask a quick question before the planner learns from it. Every 4 confirmed verdicts earn a free ad.</p>
       <button className="btn w-full" disabled={!verdict || busy} onClick={() => send({ verdict, aspects, comment })}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />} Save feedback</button>
       {err && <p className="text-rose">{err}</p>}
+    </div>
+  );
+}
+
+// Review comments from the strategist or the client. Any comment becomes a scene-edit instruction in one click.
+function Comments({ ad, mine, comments, reload, onUse }: { ad: Ad; mine: Scene[]; comments: Comment[]; reload: () => Promise<unknown>; onUse: (c: Comment) => void }) {
+  const [text, setText] = useState("");
+  const [author, setAuthor] = useState<"strategist" | "client">("client");
+  const [scene, setScene] = useState("");
+  const [busy, setBusy] = useState(false);
+  const label = (k?: string) => { const sc = mine.find((m) => m.key === k); return sc ? `${sc.role} ${sc.idx + 1}` : ""; };
+  async function send() {
+    if (!text.trim()) return;
+    setBusy(true); await post(`/api/ad/${ad.id}/comment`, { author, text, scene_key: scene }); setText(""); setBusy(false); reload();
+  }
+  return (
+    <div className="mt-3 rounded-2xl border border-line p-3">
+      <div className="flex items-center gap-1.5 text-xs font-semibold"><MessageSquareText className="h-3.5 w-3.5 text-brand" /> Review comments {comments.length > 0 && <span className="pill">{comments.length}</span>}</div>
+      {comments.length > 0 && (
+        <ul className="mt-2 space-y-2">
+          {comments.map((c, i) => (
+            <li key={i} className="rounded-xl bg-canvas p-2 text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${c.author === "client" ? "bg-coral/15 text-coral" : "bg-brand-soft text-brand"}`}>{c.author}</span>
+                {c.scene_key && <span className="text-[10px] text-muted">on {label(c.scene_key)}</span>}
+                <button className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-brand" onClick={() => onUse(c)} title="Open the scene editor with this comment as the instruction"><Wand2 className="h-3 w-3" /> Make it a scene edit</button>
+              </div>
+              <p className="mt-1">{c.text}</p>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="mt-2 flex gap-1.5">
+        <select className="input w-auto py-1 text-[11px]" value={author} onChange={(e) => setAuthor(e.target.value as "strategist" | "client")} aria-label="Comment as">
+          <option value="client">Client</option><option value="strategist">Strategist</option>
+        </select>
+        <select className="input w-auto py-1 text-[11px]" value={scene} onChange={(e) => setScene(e.target.value)} aria-label="Scene">
+          <option value="">Whole ad</option>
+          {mine.map((m) => <option key={m.key} value={m.key}>{m.role} {m.idx + 1}</option>)}
+        </select>
+      </div>
+      <div className="mt-1.5 flex gap-1.5">
+        <input className="input py-1.5 text-xs" placeholder="e.g. make the croissant golden, not pale" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} />
+        <button className="btn-ghost px-2.5 py-1 text-xs" disabled={busy || !text.trim()} onClick={send}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Post"}</button>
+      </div>
     </div>
   );
 }

@@ -4,7 +4,7 @@ import { FeedbackItem, feedbackContext } from "./learnings";
 import { chatJSON, MODELS, VIDEO_PRICE_PER_S, IMAGE_PRICE, VOICE_PRICE_PER_CHAR } from "./openrouter";
 import { HOOK_TEMPLATES, ANGLES } from "./templates";
 import { intelContext, Winner } from "./intel";
-import { BatchConfig, normConfig, shapeRules } from "./config";
+import { BatchConfig, normConfig, shapeRules, QUALITY } from "./config";
 
 export const FORMATS = {
   "15": { aspect: "9:16" as const, label: "15s 9:16 (Reels/Shorts)", hook: 4, body: [8], end: 3 },
@@ -140,7 +140,8 @@ export function validatePlan(plan: Plan, brand: Brand): { plan: Plan; checks: Ch
 
 export function estimateCost(plan: Plan) {
   let video = 0, images = 0, voice = 0;
-  const hookP = VIDEO_PRICE_PER_S[MODELS.hookVideo], bodyP = VIDEO_PRICE_PER_S[MODELS.bodyVideo];
+  const q = QUALITY[configOf(plan).quality];
+  const hookP = VIDEO_PRICE_PER_S[q.hook], bodyP = VIDEO_PRICE_PER_S[q.body];
   const fmts = configOf(plan).formats;
   for (const f of fmts.map((k) => FORMATS[k])) {
     video += plan.hooks.length * f.hook * hookP;
@@ -233,14 +234,15 @@ export function batchRows(plan: Plan, onlyHooks?: string[]) {
   const scenes: { key: string; role: string; concept_id: string; hook_id: string | null; format: Fmt; idx: number; duration: number; visual: string; motion: string; model: string }[] = [];
   const ads: { hook_id: string; concept_id: string; format: Fmt; scene_keys: string[]; vo_text: string }[] = [];
   const hooks = onlyHooks ? plan.hooks.filter((h) => onlyHooks.includes(h.id)) : plan.hooks;
+  const q = QUALITY[configOf(plan).quality];
   for (const fmt of configOf(plan).formats as Fmt[]) {
     const f = FORMATS[fmt];
     for (const c of plan.concepts) {
       const shots = fmt === "15" ? c.body15 : c.body30;
-      f.body.forEach((d, i) => scenes.push({ key: `body:${c.id}:${fmt}:${i}`, role: "body", concept_id: c.id, hook_id: null, format: fmt, idx: i, duration: d, visual: shots[i]?.visual ?? shots[0].visual, motion: shots[i]?.motion ?? shots[0].motion, model: MODELS.bodyVideo }));
+      f.body.forEach((d, i) => scenes.push({ key: `body:${c.id}:${fmt}:${i}`, role: "body", concept_id: c.id, hook_id: null, format: fmt, idx: i, duration: d, visual: shots[i]?.visual ?? shots[0].visual, motion: shots[i]?.motion ?? shots[0].motion, model: q.body }));
     }
     for (const h of hooks) {
-      scenes.push({ key: `hook:${h.id}:${fmt}`, role: "hook", concept_id: h.concept_id, hook_id: h.id, format: fmt, idx: 0, duration: f.hook, visual: h.visual, motion: h.motion, model: MODELS.hookVideo });
+      scenes.push({ key: `hook:${h.id}:${fmt}`, role: "hook", concept_id: h.concept_id, hook_id: h.id, format: fmt, idx: 0, duration: f.hook, visual: h.visual, motion: h.motion, model: q.hook });
       const c = plan.concepts.find((x) => x.id === h.concept_id)!;
       ads.push({ hook_id: h.id, concept_id: c.id, format: fmt, scene_keys: [`hook:${h.id}:${fmt}`, ...f.body.map((_, i) => `body:${c.id}:${fmt}:${i}`)], vo_text: `${h.line} ${fmt === "15" ? c.vo15 : c.vo30}` });
     }

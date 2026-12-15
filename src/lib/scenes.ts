@@ -69,7 +69,7 @@ export async function startScene(sceneId: string, instruction?: string) {
     });
     cost += r.cost;
     await logEvent({ plan_id: s.plan_id, kind: "scene.rewrite", model: r.model, cost: r.cost, ms: r.ms, detail: { key: s.key, instruction } });
-    const { data } = await sb.from("scenes").update({ visual: r.data.visual, motion: r.data.motion, attempts: 0, model: s.role === "hook" ? MODELS.hookVideo : MODELS.bodyVideo, clip_url: null, keyframe_url: null, checks: [] }).eq("id", sceneId).select().single();
+    const { data } = await sb.from("scenes").update({ visual: r.data.visual, motion: r.data.motion, attempts: 0, model: s.model, clip_url: null, keyframe_url: null, checks: [] }).eq("id", sceneId).select().single();
     s = data;
     // Ads that use this scene must re-render; nothing else does.
     await sb.from("ads").update({ status: "pending" }).eq("plan_id", s.plan_id).contains("scene_keys", [s.key]);

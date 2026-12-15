@@ -4,9 +4,19 @@
 // "More like this" on a winning ad adds that many new variants.
 // Pure module (no server imports) so the brief box can show the estimate as settings change.
 export type FmtKey = "15" | "30";
-export type BatchConfig = { concepts: number; ideas: number; variants: number; formats: FmtKey[]; rounds: number; perWinner: number };
+export type Quality = "draft" | "standard" | "high";
+export type BatchConfig = { concepts: number; ideas: number; variants: number; formats: FmtKey[]; rounds: number; perWinner: number; quality: Quality };
 
-export const DEFAULT_CONFIG: BatchConfig = { concepts: 3, ideas: 5, variants: 1, formats: ["15", "30"], rounds: 2, perWinner: 2 };
+export const DEFAULT_CONFIG: BatchConfig = { concepts: 3, ideas: 5, variants: 1, formats: ["15", "30"], rounds: 2, perWinner: 2, quality: "standard" };
+
+// Effort: which video model renders hooks and bodies. Hooks carry the test, so Standard spends there.
+export const VIDEO = { fast: "google/veo-3.1-fast", lite: "google/veo-3.1-lite" } as const;
+export const VIDEO_PER_S: Record<string, number> = { [VIDEO.fast]: 0.08, [VIDEO.lite]: 0.03 };
+export const QUALITY: Record<Quality, { label: string; hint: string; hook: string; body: string }> = {
+  draft: { label: "Draft", hint: "Veo 3.1 Lite throughout. Cheapest, for testing angles.", hook: VIDEO.lite, body: VIDEO.lite },
+  standard: { label: "Standard", hint: "Veo 3.1 Fast on hooks, Lite on bodies.", hook: VIDEO.fast, body: VIDEO.lite },
+  high: { label: "High", hint: "Veo 3.1 Fast throughout. For ads going to scale.", hook: VIDEO.fast, body: VIDEO.fast },
+};
 export const LIMITS = { concepts: [1, 3], ideas: [2, 8], variants: [1, 3], rounds: [1, 3], perWinner: [1, 4], hooks: 12 } as const;
 
 // Same shape as FORMATS in agent.ts (seconds of hook, body shots, end card).
@@ -16,7 +26,7 @@ export const FMT = {
 } as const;
 
 // List prices used for estimates (see openrouter.ts for the source of each).
-export const PRICE = { hookPerS: 0.08, bodyPerS: 0.03, image: 0.04, voicePerAd: 0.009, checkPerScene: 0.004, checkPerAd: 0.006 };
+export const PRICE = { image: 0.04, voicePerAd: 0.009, checkPerScene: 0.004, checkPerAd: 0.006 };
 
 const clamp = (n: unknown, [lo, hi]: readonly [number, number], d: number) => {
   const x = Math.round(Number(n));
@@ -35,6 +45,7 @@ export function normConfig(c?: Partial<BatchConfig> | null): BatchConfig {
     formats: formats.length ? [...new Set(formats)].sort() as FmtKey[] : d.formats,
     rounds: clamp(c?.rounds, LIMITS.rounds, d.rounds),
     perWinner: clamp(c?.perWinner, LIMITS.perWinner, d.perWinner),
+    quality: c?.quality && c.quality in QUALITY ? c.quality : d.quality,
   };
 }
 
@@ -48,9 +59,10 @@ export function batchShape(c: BatchConfig) {
 export function quickEstimate(c: BatchConfig) {
   const { hooks, ads, scenes } = batchShape(c);
   let cost = 0;
+  const q = QUALITY[c.quality], hookPerS = VIDEO_PER_S[q.hook], bodyPerS = VIDEO_PER_S[q.body];
   for (const f of c.formats) {
-    cost += hooks * (FMT[f].hook * PRICE.hookPerS + PRICE.image);
-    cost += c.concepts * FMT[f].body.reduce((a, b) => a + b, 0) * PRICE.bodyPerS + c.concepts * FMT[f].body.length * PRICE.image;
+    cost += hooks * (FMT[f].hook * hookPerS + PRICE.image);
+    cost += c.concepts * FMT[f].body.reduce((a, b) => a + b, 0) * bodyPerS + c.concepts * FMT[f].body.length * PRICE.image;
   }
   cost += ads * (PRICE.voicePerAd + PRICE.checkPerAd) + scenes * PRICE.checkPerScene + 0.07; // + planning
   // Measured: 22 scenes took 12 minutes with 4 scenes in flight; first ad lands after ~2.5 minutes.
