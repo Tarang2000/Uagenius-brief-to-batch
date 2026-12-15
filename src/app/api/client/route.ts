@@ -6,7 +6,7 @@ export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     const client = await getClient();
-    const { data: plans } = await db().from("plans").select("id, brief, status, est_cost, created_at, parent_id").eq("client_id", client.id).order("created_at", { ascending: false }).limit(10);
+    const { data: plans } = await db().from("plans").select("id, brief, status, est_cost, created_at, parent_id").eq("client_id", client.id).not("plan", "is", null).order("created_at", { ascending: false }).limit(10);
     const ids = (plans ?? []).map((p) => p.id);
     const [{ data: thumbs }, { data: ads }, { data: events }] = ids.length ? await Promise.all([
       db().from("scenes").select("plan_id, keyframe_url, key").in("plan_id", ids).eq("role", "hook").not("keyframe_url", "is", null),
