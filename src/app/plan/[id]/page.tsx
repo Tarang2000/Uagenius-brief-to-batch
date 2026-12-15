@@ -190,6 +190,7 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
             <SceneStrip scenes={s.scenes} />
           </div>
 
+          {allReady && reviewed === s.ads.length && <Handoff s={s} p={p} planId={id} />}
           <Review s={s} p={p} planId={id} reload={load} />
           <Loop planId={id} p={p} ads={s.ads} results={s.results} onNext={(nid) => router.push(`/plan/${nid}`)} />
           <CostBox s={s} />
@@ -468,5 +469,48 @@ function Loop({ planId, p, ads, results, onNext }: { planId: string; p: Plan; ad
       </div>
       {busy === "next" && <AgentSteps title="Planning round 2" sub="Reading results and doubling down on the winners." />}
     </div>
+  );
+}
+
+function Handoff({ s, p, planId }: { s: State; p: Plan; planId: string }) {
+  const ok = s.ads.filter((a) => a.approved);
+  const no = s.ads.length - ok.length;
+  return (
+    <section className="overflow-hidden rounded-3xl bg-ink text-white">
+      <div className="relative p-6">
+        <div className="pointer-events-none absolute -right-16 -top-16 h-56 w-56 rounded-full bg-mint/30 blur-3xl" />
+        <div className="relative flex flex-wrap items-start justify-between gap-4">
+          <div>
+            <div className="flex items-center gap-2 text-sm font-semibold text-[#7fe0c4]"><CheckCircle2 className="h-4 w-4" /> Review complete</div>
+            <h2 className="mt-1 font-display text-2xl font-bold">{ok.length} ads ready to launch{no ? `, ${no} rejected` : ""}</h2>
+            <p className="mt-1 max-w-xl text-sm text-white/70">Your approvals and notes are saved to {s.plan.clients.name}&apos;s brand memory, so the next plan for this client starts from them.</p>
+          </div>
+          <a className="btn-brand" href={`/api/plan/${planId}/manifest`}><Download className="h-4 w-4" /> Download manifest (CSV)</a>
+        </div>
+        <ol className="relative mt-6 grid gap-3 md:grid-cols-3">
+          <li className="rounded-2xl bg-white/[0.06] p-4 ring-1 ring-white/10">
+            <div className="text-[11px] font-semibold text-white/50">NEXT 1</div>
+            <div className="font-semibold">Hand off to the media buyer</div>
+            <p className="mt-1 text-xs text-white/60">Download the approved files below. The manifest lists each ad&apos;s hook, template, angle and hypothesis, so every ad goes live as a labelled test.</p>
+          </li>
+          <li className="rounded-2xl bg-white/[0.06] p-4 ring-1 ring-white/10">
+            <div className="text-[11px] font-semibold text-white/50">NEXT 2</div>
+            <div className="font-semibold">Save the winners as a playbook</div>
+            <p className="mt-1 text-xs text-white/60">Keeps the approved hook types for this client&apos;s next brief (below).</p>
+          </li>
+          <li className="rounded-2xl bg-white/[0.06] p-4 ring-1 ring-white/10">
+            <div className="text-[11px] font-semibold text-white/50">NEXT 3 · after 3 to 7 days</div>
+            <div className="font-semibold">Bring results back</div>
+            <p className="mt-1 text-xs text-white/60">Paste the manifest back with impressions, installs and spend. The agent plans round 2 around what won.</p>
+          </li>
+        </ol>
+        <div className="relative mt-5 flex flex-wrap gap-2">
+          {ok.map((a) => {
+            const h = p.hooks.find((x) => x.id === a.hook_id);
+            return a.render_url ? <a key={a.id} href={a.render_url} target="_blank" rel="noreferrer" download className="inline-flex items-center gap-1.5 rounded-lg bg-white/10 px-2.5 py-1.5 text-xs hover:bg-white/20"><Download className="h-3.5 w-3.5" />{a.hook_id.toUpperCase()} · {fmtLabel(a.format)} · {tmplName(h?.template ?? "")}</a> : null;
+          })}
+        </div>
+      </div>
+    </section>
   );
 }
