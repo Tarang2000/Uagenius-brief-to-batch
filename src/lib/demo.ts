@@ -16,7 +16,7 @@ export async function demoSourceOf(planId: string): Promise<string | null> {
 export async function createDemoPlan(clientId: string, brief: string, parentId?: string) {
   const { data: src, error } = await db().from("plans").select("plan, critic").eq("id", DEMO_SOURCE).single();
   if (error || !src?.plan) throw new Error("Demo source batch not found. Set DEMO_SOURCE_PLAN to a finished batch id.");
-  await sleep(6000); // let the planning screen play
+  await sleep(3000); // let the planning screen play
   const critic = { ...(src.critic ?? {}), demo_source: DEMO_SOURCE };
   const est = estimateCost(src.plan as Plan);
   const { data: row, error: e2 } = await db().from("plans").insert({ client_id: clientId, brief, parent_id: parentId ?? null, plan: src.plan, critic, est_cost: est.total }).select().single();
@@ -41,7 +41,7 @@ async function sourceScene(key: string) {
 export async function demoStartScene(scene: { id: string; key: string; attempts: number }, instruction?: string) {
   const src = await sourceScene(scene.key);
   if (!src) throw new Error(`Demo has no asset for ${scene.key}`);
-  await sleep(1500);
+  await sleep(400);
   const patch: Record<string, unknown> = { status: "generating", started_at: new Date().toISOString(), polling_url: "demo", job_id: "demo", attempts: scene.attempts + 1, keyframe_url: src.keyframe_url, checks: src.checks ?? [], error: null };
   if (instruction) {
     patch.clip_url = null;
@@ -56,9 +56,9 @@ export async function demoStartScene(scene: { id: string; key: string; attempts:
 }
 
 export async function demoPollScene(scene: { id: string; plan_id: string; key: string; role: string; started_at: string }) {
-  const wait = scene.role === "hook" ? 9000 : 13000;
+  const wait = scene.role === "hook" ? 3000 : 4500;
   const age = Date.now() - new Date(scene.started_at).getTime();
-  if (age < wait + (scene.key.length % 5) * 1000) return { status: "generating" };
+  if (age < wait + (scene.key.length % 3) * 500) return { status: "generating" };
   const src = await sourceScene(scene.key);
   await db().from("scenes").update({ status: "done", clip_url: src.clip_url, model: src.model, cost: src.cost, finished_at: new Date().toISOString() }).eq("id", scene.id);
   await logEvent({ plan_id: scene.plan_id, kind: "clip", model: src.model, cost: Number(src.cost), ms: age, detail: { key: scene.key, demo: true } });
@@ -69,7 +69,7 @@ export async function demoRenderAd(adId: string) {
   const t0 = Date.now();
   const { data: ad } = await db().from("ads").select("*").eq("id", adId).single();
   await db().from("ads").update({ status: "rendering" }).eq("id", adId);
-  await sleep(3500);
+  await sleep(1500);
   const { data: srcAds } = await db().from("ads").select("*").eq("plan_id", DEMO_SOURCE).eq("format", ad.format);
   const src = srcAds?.find((a) => a.hook_id === ad.hook_id) ?? srcAds?.find((a) => a.hook_id === baseHook(ad.hook_id)) ?? srcAds?.[0];
   if (!src?.render_url) throw new Error("Demo has no rendered ad for this hook");
