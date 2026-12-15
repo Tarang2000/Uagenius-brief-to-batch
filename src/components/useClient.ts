@@ -1,7 +1,7 @@
 "use client";
 import { useCallback, useEffect, useState } from "react";
 
-export type Brand = { game: string; genre: string; description: string; palette: Record<string, string>; font?: string; dos: string[]; donts: string[]; cta: string; tone: string; references?: string[] };
+export type Brand = { game: string; genre: string; description: string; palette: Record<string, string>; font?: string; dos: string[]; donts: string[]; cta: string; tone: string; references?: string[]; logo?: string };
 export type MemItem = { line: string; template: string; angle: string; note?: string };
 export type Client = { id: string; name: string; agency: string; brand: Brand; memory: { approved: MemItem[]; rejected: MemItem[]; playbooks: { name: string; hooks: { template: string; angle: string; line: string }[] }[] }; share_learnings: boolean };
 export type PlanLite = { id: string; brief: string; status: string; est_cost: number; created_at: string; parent_id: string | null; thumbs: string[]; ads_total: number; ads_ready: number; approved: number; spent: number };

@@ -1,6 +1,6 @@
 "use client";
 import { useEffect, useState } from "react";
-import { Check, Plus, Trash2, Image as ImageIcon } from "lucide-react";
+import { Check, Plus, Trash2, Image as ImageIcon, Upload } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import { useClient, type Brand } from "@/components/useClient";
 
@@ -15,11 +15,21 @@ function ListEditor({ label, items, onChange, tint }: { label: string; items: st
   );
 }
 
+async function uploadFile(f: File): Promise<string | null> {
+  const data = await new Promise<string>((res) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.readAsDataURL(f); });
+  const d = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: f.name, data }) }).then((r) => r.json());
+  if (d.error) { alertless(d.error); return null; }
+  return d.url;
+}
+let alertless = (m: string) => console.warn(m);
+
 export default function BrandKit() {
   const { client, save, err } = useClient();
   const [b, setB] = useState<Brand | null>(null);
   const [saved, setSaved] = useState(false);
   const [ref, setRef] = useState("");
+  const [upErr, setUpErr] = useState("");
+  alertless = setUpErr;
   useEffect(() => { if (client) setB(structuredClone(client.brand)); }, [client]);
   if (!b || !client) return <div className="shimmer h-96 rounded-2xl" />;
   const set = (patch: Partial<Brand>) => { setB({ ...b, ...patch }); setSaved(false); };
@@ -37,6 +47,14 @@ export default function BrandKit() {
             <label className="sm:col-span-2"><span className="label">Art direction</span><textarea className="input mt-1 h-20" value={b.description} onChange={(e) => set({ description: e.target.value })} /></label>
             <label><span className="label">Tone of voice</span><input className="input mt-1" value={b.tone} onChange={(e) => set({ tone: e.target.value })} /></label>
             <label><span className="label">Call to action</span><input className="input mt-1" value={b.cta} onChange={(e) => set({ cta: e.target.value })} /></label>
+            <label><span className="label">Font</span><input className="input mt-1" value={b.font ?? ""} placeholder="e.g. Rounded sans" onChange={(e) => set({ font: e.target.value })} /></label>
+            <div><span className="label">Logo (shown on the end card)</span>
+              <div className="mt-1 flex items-center gap-2">
+                {b.logo && <img src={b.logo} alt="logo" className="h-10 w-10 rounded-lg bg-canvas object-contain" />}
+                <input className="input" placeholder="Logo image URL (PNG with transparency is best)" value={b.logo ?? ""} onChange={(e) => set({ logo: e.target.value || undefined })} />
+                <label className="btn-ghost cursor-pointer"><Upload className="h-4 w-4" /><input type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { const u = await uploadFile(f); if (u) set({ logo: u }); } }} /></label>
+              </div>
+            </div>
           </section>
           <section className="grid gap-4 sm:grid-cols-2">
             <ListEditor label="Do" items={b.dos} onChange={(dos) => set({ dos })} tint="bg-mint-soft" />
@@ -48,7 +66,8 @@ export default function BrandKit() {
             <div className="mt-3 flex flex-wrap gap-3">
               {(b.references ?? []).map((u, i) => <div key={i} className="group relative h-28 w-20 overflow-hidden rounded-xl bg-canvas"><img src={u} alt="" className="h-full w-full object-cover" /><button onClick={() => set({ references: (b.references ?? []).filter((_, k) => k !== i) })} className="absolute right-1 top-1 hidden rounded-full bg-white p-1 group-hover:block"><Trash2 className="h-3 w-3 text-rose" /></button></div>)}
             </div>
-            <div className="mt-3 flex gap-2"><input className="input" placeholder="Paste an image URL" value={ref} onChange={(e) => setRef(e.target.value)} /><button className="btn-ghost" onClick={() => { if (ref) { set({ references: [...(b.references ?? []), ref] }); setRef(""); } }}>Add</button></div>
+            <div className="mt-3 flex gap-2"><input className="input" placeholder="Paste an image URL" value={ref} onChange={(e) => setRef(e.target.value)} /><button className="btn-ghost" onClick={() => { if (ref) { set({ references: [...(b.references ?? []), ref] }); setRef(""); } }}>Add</button><label className="btn-ghost cursor-pointer"><Upload className="h-4 w-4" /> Upload<input type="file" accept="image/*" className="hidden" onChange={async (e) => { const f = e.target.files?.[0]; if (f) { const u = await uploadFile(f); if (u) set({ references: [...(b.references ?? []), u] }); } }} /></label></div>
+            {upErr && <p className="mt-2 text-xs text-rose">{upErr}</p>}
           </section>
         </div>
         <aside className="space-y-6">
@@ -63,6 +82,7 @@ export default function BrandKit() {
           <section className="overflow-hidden rounded-2xl" style={{ background: b.palette.background }}>
             <div className="p-6 text-center">
               <div className="label" style={{ color: b.palette.text }}>End card preview</div>
+              {b.logo && <img src={b.logo} alt="" className="mx-auto mt-4 h-16 w-16 object-contain" />}
               <div className="mt-6 font-display text-3xl font-extrabold" style={{ color: b.palette.text }}>{b.game}</div>
               <div className="mx-auto mt-6 w-40 rounded-xl py-3 font-bold text-white" style={{ background: b.palette.primary }}>{b.cta}</div>
               <div className="mt-6 text-xs" style={{ color: b.palette.text, opacity: 0.6 }}>{b.tone}</div>
