@@ -166,7 +166,7 @@ export async function critic(plan: Plan, brand: Brand) {
     maxTokens: 1500,
     system: `You review a UA video ad plan for a mobile game before money is spent rendering it. Check: brand don'ts broken, fake gameplay, visuals a video model will struggle with (text, crowds, hands, fast complex action), hooks that are too similar to each other, weak first second, CTA missing. Be brief and concrete. must_fix only for brand/policy breaks or things that will clearly fail to render.
 Return JSON {"score":1-10,"summary":"one sentence","issues":[{"target":"h2 | c1 | plan","issue","fix","must_fix":bool}]}`,
-    user: `Brand:\n${JSON.stringify(brand)}\n\nPlan:\n${JSON.stringify(plan)}`,
+    user: `Brand:\n${JSON.stringify(brand)}\n\nPlan:\n${JSON.stringify(plan)}${configOf(plan).variants > 1 ? "\n\nThe strategist asked for variants: hooks like h1 and h1b are deliberate variants of one idea that differ only in line or opening image. Do not flag them as too similar; only flag ideas (different numbers) that overlap." : ""}`,
   });
 }
 
