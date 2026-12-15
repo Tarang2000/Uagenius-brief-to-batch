@@ -1,0 +1,195 @@
+// Thin OpenRouter client: chat (JSON), images, async video jobs and speech.
+// Every call returns its cost (from OpenRouter's usage where available) and duration.
+
+const BASE = "https://openrouter.ai/api/v1";
+
+function key() {
+  const k = process.env.OPENROUTER_API_KEY;
+  if (!k) throw new Error("OPENROUTER_API_KEY is not set");
+  return k;
+}
+
+function headers(extra: Record<string, string> = {}) {
+  return {
+    Authorization: `Bearer ${key()}`,
+    "Content-Type": "application/json",
+    "HTTP-Referer": "https://uagenius-prototype.vercel.app",
+    "X-Title": "UAgenius brief-to-batch prototype",
+    ...extra,
+  };
+}
+
+export const MODELS = {
+  planner: "anthropic/claude-opus-5.5",
+  checker: "anthropic/claude-haiku-5.5",
+  checkerFallback: "anthropic/claude-sonnet-5.5",
+  image: "google/gemini-nano-banana-2.1",
+  hookVideo: "google/veo-3.1-fast",
+  bodyVideo: "google/veo-3.1-lite",
+  altVideo: "bytedance/seedance-2.0-mini",
+  voice: "elevenlabs/eleven-flash-v2.5",
+};
+
+// List prices (USD) used when a response carries no cost. Read from OpenRouter on 15 Dec 2026.
+const TOKEN_PRICE: Record<string, [number, number]> = {
+  "anthropic/claude-opus-5.5": [4e-6, 20e-6],
+  "anthropic/claude-haiku-5.5": [1e-7, 5e-7],
+  "anthropic/claude-sonnet-5.5": [2e-6, 10e-6],
+};
+export const VIDEO_PRICE_PER_S: Record<string, number> = {
+  "google/veo-3.1-fast": 0.08, // 720p, no audio
+  "google/veo-3.1-lite": 0.03, // 720p, no audio
+  "bytedance/seedance-2.0-mini": 0.04, // approx
+};
+export const VOICE_PRICE_PER_CHAR = 0.00004;
+export const IMAGE_PRICE = 0.04; // estimate per image when no cost is returned
+
+export type Timed<T> = T & { cost: number; ms: number; model: string };
+
+type ContentPart =
+  | { type: "text"; text: string }
+  | { type: "image_url"; image_url: { url: string } };
+
+export async function chatJSON<T = unknown>(opts: {
+  model: string;
+  system: string;
+  user: string | ContentPart[];
+  maxTokens?: number;
+  temperature?: number;
+}): Promise<Timed<{ data: T; raw: string }>> {
+  const t0 = Date.now();
+  const res = await fetch(`${BASE}/chat/completions`, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify({
+      model: opts.model,
+      max_tokens: opts.maxTokens ?? 4000,
+      temperature: opts.temperature ?? 0.7,
+      usage: { include: true },
+      messages: [
+        { role: "system", content: opts.system + "\n\nReply with a single JSON object only. No markdown fences, no prose." },
+        { role: "user", content: opts.user },
+      ],
+    }),
+  });
+  if (!res.ok) throw new Error(`chat ${opts.model} ${res.status}: ${(await res.text()).slice(0, 400)}`);
+  const json = await res.json();
+  const raw: string = json.choices?.[0]?.message?.content ?? "";
+  const usage = json.usage ?? {};
+  let cost = typeof usage.cost === "number" ? usage.cost : 0;
+  if (!cost && TOKEN_PRICE[opts.model]) {
+    const [pi, po] = TOKEN_PRICE[opts.model];
+    cost = (usage.prompt_tokens ?? 0) * pi + (usage.completion_tokens ?? 0) * po;
+  }
+  return { data: parseJSON<T>(raw), raw, cost, ms: Date.now() - t0, model: opts.model };
+}
+
+export function parseJSON<T>(raw: string): T {
+  let s = raw.trim();
+  s = s.replace(/^```(?:json)?/i, "").replace(/```$/, "").trim();
+  const first = s.indexOf("{");
+  const last = s.lastIndexOf("}");
+  if (first >= 0 && last > first) s = s.slice(first, last + 1);
+  return JSON.parse(s) as T;
+}
+
+export async function generateImage(opts: {
+  prompt: string;
+  aspect: "9:16" | "16:9";
+  references?: string[];
+}): Promise<Timed<{ bytes: Buffer; mime: string }>> {
+  const t0 = Date.now();
+  const body: Record<string, unknown> = {
+    model: MODELS.image,
+    prompt: opts.prompt,
+    aspect_ratio: opts.aspect,
+    n: 1,
+    response_format: "b64_json",
+  };
+  if (opts.references?.length) {
+    body.input_references = opts.references.map((url) => ({ type: "image_url", image_url: { url } }));
+  }
+  const res = await fetch(`${BASE}/images`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`image ${res.status}: ${(await res.text()).slice(0, 400)}`);
+  const json = await res.json();
+  const item = json.data?.[0];
+  let bytes: Buffer;
+  let mime = "image/png";
+  if (item?.b64_json) {
+    bytes = Buffer.from(item.b64_json, "base64");
+  } else if (item?.url) {
+    if (item.url.startsWith("data:")) {
+      const [meta, b64] = item.url.split(",");
+      mime = meta.slice(5).split(";")[0] || mime;
+      bytes = Buffer.from(b64, "base64");
+    } else {
+      const r = await fetch(item.url);
+      mime = r.headers.get("content-type") ?? mime;
+      bytes = Buffer.from(await r.arrayBuffer());
+    }
+  } else {
+    throw new Error("image: no data returned");
+  }
+  const cost = typeof json.usage?.cost === "number" ? json.usage.cost : IMAGE_PRICE;
+  return { bytes, mime, cost, ms: Date.now() - t0, model: MODELS.image };
+}
+
+export async function submitVideo(opts: {
+  model: string;
+  prompt: string;
+  duration: number;
+  aspect: "9:16" | "16:9";
+  firstFrameUrl?: string;
+}): Promise<{ id: string; polling_url: string }> {
+  const body: Record<string, unknown> = {
+    model: opts.model,
+    prompt: opts.prompt,
+    duration: opts.duration,
+    resolution: "720p",
+    aspect_ratio: opts.aspect,
+    generate_audio: false,
+  };
+  if (opts.firstFrameUrl) {
+    body.frame_images = [{ type: "image_url", image_url: { url: opts.firstFrameUrl }, frame_type: "first_frame" }];
+  }
+  const res = await fetch(`${BASE}/videos`, { method: "POST", headers: headers(), body: JSON.stringify(body) });
+  if (!res.ok) throw new Error(`video submit ${opts.model} ${res.status}: ${(await res.text()).slice(0, 400)}`);
+  const json = await res.json();
+  return { id: json.id, polling_url: json.polling_url ?? `${BASE}/videos/${json.id}` };
+}
+
+export type VideoPoll = {
+  status: "pending" | "in_progress" | "completed" | "failed" | "cancelled" | "expired";
+  unsigned_urls?: string[];
+  urls?: string[];
+  error?: string;
+  usage?: { cost: number | null };
+  progress?: number;
+};
+
+export async function pollVideo(pollingUrl: string): Promise<VideoPoll> {
+  const res = await fetch(pollingUrl, { headers: headers() });
+  if (!res.ok) throw new Error(`video poll ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  return res.json();
+}
+
+export async function downloadVideo(job: VideoPoll): Promise<Buffer> {
+  const signed = job.urls?.[0];
+  const res = signed ? await fetch(signed) : await fetch(job.unsigned_urls![0], { headers: headers() });
+  if (!res.ok) throw new Error(`video download ${res.status}`);
+  return Buffer.from(await res.arrayBuffer());
+}
+
+export async function speech(opts: { text: string; model?: string; voice?: string }): Promise<Timed<{ bytes: Buffer }>> {
+  const t0 = Date.now();
+  const model = opts.model ?? MODELS.voice;
+  const res = await fetch(`${BASE}/audio/speech`, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify({ model, input: opts.text, voice: opts.voice ?? process.env.VOICE_ID ?? "jessica", response_format: "mp3" }),
+  });
+  if (!res.ok) throw new Error(`speech ${model} ${res.status}: ${(await res.text()).slice(0, 300)}`);
+  const bytes = Buffer.from(await res.arrayBuffer());
+  return { bytes, cost: opts.text.length * VOICE_PRICE_PER_CHAR, ms: Date.now() - t0, model };
+}
+

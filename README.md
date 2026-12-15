@@ -1,36 +1,37 @@
-This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
+# UAgenius · brief to test batch (prototype)
 
-## Getting Started
+An agent that turns a mobile game UA brief into a test batch of video ads: 3 concepts, 5 hooks, 2 formats (15s 9:16 and 30s 16:9) = 10 ads. The strategist approves the plan and budget once, then reviews only the ads the agent flags.
 
-First, run the development server:
+Every generation step is a real model call through OpenRouter:
 
-```bash
-npm run dev
-# or
-yarn dev
-# or
-pnpm dev
-# or
-bun dev
-```
+| Step | Model |
+|---|---|
+| Plan (concepts, hooks, storyboard) | anthropic/claude-opus-5.5 |
+| Plan review, keyframe check, final QA (vision) | anthropic/claude-haiku-5.5 |
+| Keyframes | google/gemini-nano-banana-2.1 |
+| Hook clips (4s) | google/veo-3.1-fast |
+| Body clips (8s/6s) | google/veo-3.1-lite (fallback: bytedance/seedance-2.0-mini, then a pan on the keyframe) |
+| Voiceover | elevenlabs/eleven-flash-v2.5 |
 
-Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
+Code, not models, owns timing, captions (libass), the end card, the music bed (a bundled synthesized loop) and loudness (-14 LUFS). The trend panel is labelled sample data and the performance results are mocked, by design.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+## Setup
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+1. Supabase: open the SQL editor, paste `supabase/schema.sql`, run it. It creates the tables, a public `media` bucket and the demo client.
+2. Vercel: import this repo and set env vars:
+   - `OPENROUTER_API_KEY`
+   - `SUPABASE_URL` (Project settings → API → Project URL)
+   - `SUPABASE_SERVICE_ROLE_KEY` (Project settings → API → service_role key; server only)
+   - optional `VOICE_ID` (default `jessica`)
+3. Deploy. Functions need up to 300s (Vercel Pro, or Hobby with Fluid compute).
 
-## Learn More
+Local: `cp .env.example .env.local`, fill in, `npm install`, `npm run dev`.
 
-To learn more about Next.js, take a look at the following resources:
+## How it works
 
-- [Next.js Documentation](https://nextjs.org/docs) - learn about Next.js features and API.
-- [Learn Next.js](https://nextjs.org/learn) - an interactive Next.js tutorial.
-
-You can check out [the Next.js GitHub repository](https://github.com/vercel/next.js) - your feedback and contributions are welcome!
-
-## Deploy on Vercel
-
-The easiest way to deploy your Next.js app is to use the [Vercel Platform](https://vercel.com/new?utm_medium=default-template&filter=next.js&utm_source=create-next-app&utm_campaign=create-next-app-readme) from the creators of Next.js.
-
-Check out our [Next.js deployment documentation](https://nextjs.org/docs/app/building-your-application/deploying) for more details.
+- `src/lib/agent.ts` planning: Opus plan → Haiku critic → one automatic revision if there are must-fix issues → code checks (timing, words per second, CTA, template and angle library) → cost estimate. Checkpoint 1.
+- `src/lib/scenes.ts` per scene: keyframe → Haiku vision check (up to 2 retries) → video job → poll → retry, switch model, or fall back to a pan.
+- `src/lib/render.ts` per ad: voice (sped up to 1.1× if needed, else captions only) → FFmpeg assembly → Haiku QA on 4 frames. Checkpoint 2 is review by exception.
+- Changing one scene rewrites only that shot and re-renders only the ads that use it.
+- Approvals, rejections and playbooks become brand memory the next plan reads. Results (mock CSV) feed the next round.
+- Every model call logs cost and latency in `events`; the batch page shows measured totals.

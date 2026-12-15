@@ -1,103 +1,122 @@
-import Image from "next/image";
+"use client";
+import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
+import { SAMPLE_TRENDS, HOOK_TEMPLATES } from "@/lib/templates";
+
+const DEMO_BRIEF = `Game: Bubble Bakery, a casual merge puzzle. Players merge pastries to restore a seaside bakery.
+Goal: find new winning hooks for our Q1 US/UK install campaign. Our current creatives are fatiguing (CTR down ~30% in 3 weeks).
+Audience: women and men 25-45 who play casual puzzle games.
+Channels: Meta Reels and YouTube Shorts (15s vertical) plus YouTube in-stream (30s horizontal).
+Tone: cosy, bright, a little playful. CTA: Play free.`;
+
+type Client = { id: string; name: string; agency: string; brand: Record<string, unknown> & { game: string; palette: Record<string, string>; dos: string[]; donts: string[]; cta: string; references?: string[] }; memory: { approved: unknown[]; rejected: unknown[]; playbooks: { name: string }[] }; share_learnings: boolean };
+type PlanLite = { id: string; brief: string; status: string; est_cost: number; created_at: string; parent_id: string | null };
 
 export default function Home() {
-  return (
-    <div className="font-sans grid grid-rows-[20px_1fr_20px] items-center justify-items-center min-h-screen p-8 pb-20 gap-16 sm:p-20">
-      <main className="flex flex-col gap-[32px] row-start-2 items-center sm:items-start">
-        <Image
-          className="dark:invert"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={180}
-          height={38}
-          priority
-        />
-        <ol className="font-mono list-inside list-decimal text-sm/6 text-center sm:text-left">
-          <li className="mb-2 tracking-[-.01em]">
-            Get started by editing{" "}
-            <code className="bg-black/[.05] dark:bg-white/[.06] font-mono font-semibold px-1 py-0.5 rounded">
-              src/app/page.tsx
-            </code>
-            .
-          </li>
-          <li className="tracking-[-.01em]">
-            Save and see your changes instantly.
-          </li>
-        </ol>
+  const router = useRouter();
+  const [client, setClient] = useState<Client | null>(null);
+  const [plans, setPlans] = useState<PlanLite[]>([]);
+  const [brief, setBrief] = useState(DEMO_BRIEF);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [brandText, setBrandText] = useState("");
+  const [editBrand, setEditBrand] = useState(false);
+  const [t0, setT0] = useState(0);
+  const [tick, setTick] = useState(0);
 
-        <div className="flex gap-4 items-center flex-col sm:flex-row">
-          <a
-            className="rounded-full border border-solid border-transparent transition-colors flex items-center justify-center bg-foreground text-background gap-2 hover:bg-[#383838] dark:hover:bg-[#ccc] font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 sm:w-auto"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            <Image
-              className="dark:invert"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={20}
-              height={20}
-            />
-            Deploy now
-          </a>
-          <a
-            className="rounded-full border border-solid border-black/[.08] dark:border-white/[.145] transition-colors flex items-center justify-center hover:bg-[#f2f2f2] dark:hover:bg-[#1a1a1a] hover:border-transparent font-medium text-sm sm:text-base h-10 sm:h-12 px-4 sm:px-5 w-full sm:w-auto md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Read our docs
-          </a>
+  useEffect(() => {
+    fetch("/api/client").then((r) => r.json()).then((d) => {
+      if (d.error) return setErr(d.error);
+      setClient(d.client); setPlans(d.plans ?? []); setBrandText(JSON.stringify(d.client.brand, null, 2));
+    });
+  }, []);
+  useEffect(() => { if (!busy) return; const i = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(i); }, [busy]);
+
+  async function plan() {
+    setBusy(true); setErr(""); setT0(Date.now());
+    const r = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: client?.id, brief }) });
+    const d = await r.json();
+    if (d.error) { setErr(d.error); setBusy(false); return; }
+    router.push(`/plan/${d.id}`);
+  }
+  async function saveBrand(patch: Record<string, unknown>) {
+    const r = await fetch("/api/client", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: client!.id, ...patch }) });
+    const d = await r.json();
+    if (d.error) return setErr(d.error);
+    setClient(d.client); setEditBrand(false);
+  }
+
+  return (
+    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
+      <section className="space-y-6">
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight">New test batch</h1>
+          <p className="text-stone-600 mt-1 text-sm">Paste the client brief. The agent plans 3 concepts and 5 hooks, you approve the plan and budget, then it renders 10 ads (5 hooks × 2 formats) and flags only what needs your eyes.</p>
         </div>
-      </main>
-      <footer className="row-start-3 flex gap-[24px] flex-wrap items-center justify-center">
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/file.svg"
-            alt="File icon"
-            width={16}
-            height={16}
-          />
-          Learn
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/window.svg"
-            alt="Window icon"
-            width={16}
-            height={16}
-          />
-          Examples
-        </a>
-        <a
-          className="flex items-center gap-2 hover:underline hover:underline-offset-4"
-          href="https://nextjs.org?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <Image
-            aria-hidden
-            src="/globe.svg"
-            alt="Globe icon"
-            width={16}
-            height={16}
-          />
-          Go to nextjs.org →
-        </a>
-      </footer>
+        <div className="card space-y-3">
+          <div className="label">Brief</div>
+          <textarea className="w-full h-48 rounded-lg border border-stone-300 p-3 text-sm font-mono" value={brief} onChange={(e) => setBrief(e.target.value)} />
+          <div className="flex items-center gap-3">
+            <button className="btn" disabled={busy || !client} onClick={plan}>{busy ? "Planning…" : "Plan the batch"}</button>
+            {busy && <span className="text-sm text-stone-500">Opus is writing the plan, then Haiku reviews it · {Math.round((Date.now() - t0) / 1000)}s{tick < 0 ? "" : ""}</span>}
+          </div>
+          {err && <p className="text-sm text-red-600">{err}</p>}
+        </div>
+        {plans.length > 0 && (
+          <div className="card">
+            <div className="label mb-2">Recent batches</div>
+            <ul className="divide-y divide-stone-100">
+              {plans.map((p) => (
+                <li key={p.id} className="py-2 flex items-center justify-between text-sm">
+                  <a className="hover:underline truncate max-w-md" href={`/plan/${p.id}`}>{p.brief.split("\n")[0]}{p.parent_id ? " (next round)" : ""}</a>
+                  <span className="text-stone-500">{p.status} · est ${Number(p.est_cost).toFixed(2)} · {new Date(p.created_at).toLocaleString()}</span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </section>
+
+      <aside className="space-y-6">
+        {client && (
+          <div className="card space-y-3">
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="label">Client</div>
+                <div className="font-medium">{client.name}</div>
+                <div className="text-xs text-stone-500">via {client.agency}</div>
+              </div>
+              <div className="flex gap-1">{Object.values(client.brand.palette).map((c) => <span key={c} className="h-5 w-5 rounded-full border border-stone-200" style={{ background: c }} />)}</div>
+            </div>
+            <div className="text-sm"><span className="font-medium">{client.brand.game}</span> · CTA “{client.brand.cta}”</div>
+            <div className="text-xs text-stone-600">Don’t: {client.brand.donts.join(" · ")}</div>
+            <div className="text-xs text-stone-600">Brand memory: {client.memory.approved.length} approved, {client.memory.rejected.length} rejected hooks, {client.memory.playbooks.length} playbooks</div>
+            <label className="flex items-center gap-2 text-xs">
+              <input type="checkbox" checked={client.share_learnings} onChange={(e) => saveBrand({ share_learnings: e.target.checked })} />
+              Client consents to share anonymised results with the agency’s cross-client learnings
+            </label>
+            <button className="btn-ghost" onClick={() => setEditBrand(!editBrand)}>{editBrand ? "Close" : "Edit brand kit"}</button>
+            {editBrand && (
+              <div className="space-y-2">
+                <p className="text-xs text-stone-500">Add reference image URLs under &quot;references&quot; to steer keyframes toward real game art.</p>
+                <textarea className="w-full h-64 rounded border border-stone-300 p-2 text-xs font-mono" value={brandText} onChange={(e) => setBrandText(e.target.value)} />
+                <button className="btn" onClick={() => { try { saveBrand({ brand: JSON.parse(brandText) }); } catch { setErr("Brand kit is not valid JSON"); } }}>Save brand kit</button>
+              </div>
+            )}
+          </div>
+        )}
+        <div className="card space-y-2">
+          <div className="flex items-center justify-between"><div className="label">What’s working in casual merge</div><span className="pill">sample data</span></div>
+          {SAMPLE_TRENDS.map((t) => (
+            <div key={t.template} className="text-sm">
+              <div className="flex justify-between"><span>{HOOK_TEMPLATES.find((h) => h.id === t.template)?.name}</span><span className="text-stone-500">{t.share}% · {t.change}</span></div>
+              <div className="h-1.5 rounded bg-stone-100"><div className="h-1.5 rounded bg-orange-300" style={{ width: `${t.share * 2.5}%` }} /></div>
+              <div className="text-xs text-stone-500 mt-0.5">{t.note}</div>
+            </div>
+          ))}
+          <p className="text-xs text-stone-400 pt-1">Illustrative. In production this comes from the agency’s licensed intel tool and consented client results, not resold third-party data. The planner reads it.</p>
+        </div>
+      </aside>
     </div>
   );
 }
