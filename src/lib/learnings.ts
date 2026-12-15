@@ -9,14 +9,15 @@ export type FeedbackItem = {
   learning?: string; scope?: "this ad" | "this client" | "genre";
   status: "learned" | "needs_clarity" | "resolved";
   created_at: string; resolved_at?: string;
-  credits?: number; // ad credits earned for this insight
 
 };
 
-// Insight credits: agencies earn free ad credits for feedback the agent can learn from.
-// Settled feedback earns 1; feedback that clashed with our data and was then clarified earns 2 (it teaches more).
-export const CREDITS = { learned: 1, resolved: 2 };
-export const creditsOf = (list: FeedbackItem[] = []) => list.reduce((a, f) => a + (f.credits ?? 0), 0);
+// Insight credits (same rule as the pricing doc): every 4 confirmed feedback verdicts earn 1 free ad.
+// (A shared result earns 1 ad and a reused playbook 2; capped at 20% of the plan's included ads.)
+// Feedback counts only once it is confirmed: settled straight away, or clarified after a clash.
+export const VERDICTS_PER_CREDIT = 4;
+export const confirmedOf = (list: FeedbackItem[] = []) => list.filter((f) => f.status !== "needs_clarity").length;
+export const creditsOf = (list: FeedbackItem[] = []) => Math.floor(confirmedOf(list) / VERDICTS_PER_CREDIT);
 
 export const VERDICT_WORD: Record<Verdict, string> = { worked: "worked", didnt: "didn't work", mixed: "was mixed" };
 
