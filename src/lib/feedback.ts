@@ -70,7 +70,7 @@ function facts(c: Ctx, verdict: Verdict) {
   }
   const wins = winners.filter((w) => w.template === t);
   if (wins.length) out.push(`Winners library: ${wins.length} winning ${name} hook(s), e.g. "${wins[0].line}"${wins[0].ipm ? ` (IPM ${wins[0].ipm})` : ""}.`);
-  if (ad.qa?.score) out.push(`Our QA score for the ad: ${ad.qa.score}/10${ad.qa.flags?.length ? `, flags: ${ad.qa.flags.join("; ")}` : ""}.`);
+  if (ad.qa?.score) out.push(`Our QA score for the ad: ${ad.qa.score}/10${ad.qa.flags?.length ? `, flags: ${ad.qa.flags.slice(0, 2).join("; ")}` : ""}.`);
   return { facts: out, conflicts };
 }
 
@@ -79,6 +79,7 @@ function demoQuestions(conflicts: Conflict[], name: string) {
   const q: string[] = [];
   for (const c of conflicts) {
     if (/install rate/.test(c.evidence)) q.push(/didn't/.test(c.claim) ? "What made it feel like a miss despite the installs: retention or ROAS, the client's taste, or something else?" : "What did 'worked' mean here: comments, watch time, ROAS later on, or the client liking it?");
+    else if (/playbook "([^"]+)"/.test(c.evidence)) q.push(`Should we take ${name} out of the "${c.evidence.match(/playbook "([^"]+)"/)![1]}" playbook, or keep it and fix this version?`);
     else q.push(`Was it the ${name} hook type that failed, or this version of it (the line, visuals, pacing)?`);
   }
   return [...new Set(q)].slice(0, 2);
