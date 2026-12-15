@@ -9,7 +9,14 @@ export type FeedbackItem = {
   learning?: string; scope?: "this ad" | "this client" | "genre";
   status: "learned" | "needs_clarity" | "resolved";
   created_at: string; resolved_at?: string;
+  credits?: number; // ad credits earned for this insight
+
 };
+
+// Insight credits: agencies earn free ad credits for feedback the agent can learn from.
+// Settled feedback earns 1; feedback that clashed with our data and was then clarified earns 2 (it teaches more).
+export const CREDITS = { learned: 1, resolved: 2 };
+export const creditsOf = (list: FeedbackItem[] = []) => list.reduce((a, f) => a + (f.credits ?? 0), 0);
 
 export const VERDICT_WORD: Record<Verdict, string> = { worked: "worked", didnt: "didn't work", mixed: "was mixed" };
 

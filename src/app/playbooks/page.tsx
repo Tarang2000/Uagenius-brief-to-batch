@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { BookMarked, CheckCircle2, HelpCircle, MessageSquareText, ThumbsDown, ThumbsUp, Wand2 } from "lucide-react";
-import type { FeedbackItem } from "@/lib/learnings";
+import { creditsOf, type FeedbackItem } from "@/lib/learnings";
 import PageHeader from "@/components/PageHeader";
 import { useClient } from "@/components/useClient";
 import { HOOK_TEMPLATES } from "@/lib/templates";
@@ -30,8 +30,8 @@ export default function Playbooks() {
         )}
       </section>
       <section className="card">
-        <div className="flex items-center gap-2"><MessageSquareText className="h-4 w-4 text-coral" /><h3 className="font-display font-bold">Feedback after launch</h3><span className="ml-auto text-xs text-muted">{fbs.filter((f) => f.status === "needs_clarity").length} waiting for an answer</span></div>
-        <p className="mt-1 text-sm text-muted">What the agency said worked or didn&apos;t. Feedback that disagrees with results, playbooks or market data waits for an answer, and the planner weighs it lightly until then.</p>
+        <div className="flex items-center gap-2"><MessageSquareText className="h-4 w-4 text-coral" /><h3 className="font-display font-bold">Feedback after launch</h3><span className="ml-auto flex items-center gap-2 text-xs text-muted"><span className="pill bg-mint-soft font-semibold text-mint">{creditsOf(fbs)} ad credits earned</span>{fbs.filter((f) => f.status === "needs_clarity").length} waiting for an answer</span></div>
+        <p className="mt-1 text-sm text-muted">What the agency said worked or didn&apos;t. Feedback that disagrees with results, playbooks or market data waits for an answer, and the planner weighs it lightly until then. Each settled insight earns 1 free ad credit; a clarified clash earns 2.</p>
         <ul className="mt-3 space-y-2">{fbs.slice().reverse().map((f) => (
           <li key={f.id} className="flex gap-3 rounded-xl border border-line p-3 text-sm">
             {f.status === "needs_clarity" ? <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-mint" />}

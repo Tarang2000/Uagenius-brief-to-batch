@@ -9,7 +9,7 @@ import { demoSourceOf } from "./demo";
 import { HOOK_TEMPLATES } from "./templates";
 import { BENCHMARKS, HOOK_TRENDS, genreKey } from "./intel";
 import type { Plan } from "./agent";
-import { Verdict, Conflict, FeedbackItem, VERDICT_WORD } from "./learnings";
+import { Verdict, Conflict, FeedbackItem, VERDICT_WORD, CREDITS } from "./learnings";
 export type { Verdict, Conflict, FeedbackItem };
 
 const tName = (id: string) => HOOK_TEMPLATES.find((t) => t.id === id)?.name ?? id;
@@ -122,6 +122,7 @@ Contradictions already found:\n${hard.map((h) => `- ${h.claim} ${h.evidence}`).j
     verdict: input.verdict, aspects: input.aspects, comment: input.comment,
     facts: fs, conflicts, questions, learning, scope,
     status: conflicts.length ? "needs_clarity" : "learned", created_at: new Date().toISOString(),
+    credits: conflicts.length ? 0 : CREDITS.learned,
   };
   await save(c.client.id, item);
   if (demo) await logEvent({ plan_id: c.ad.plan_id, kind: "feedback", detail: { ad: adId, conflicts: conflicts.length, demo: true } });
@@ -153,7 +154,7 @@ Questions and answers:\n${item.questions.map((q, i) => `Q: ${q}\nA: ${answers[i]
     learning = r.data.learning; scope = r.data.scope ?? "this client";
     await logEvent({ plan_id: c.ad.plan_id, kind: "feedback", model: r.model, cost: r.cost, ms: r.ms, detail: { ad: adId, resolved: true } });
   }
-  const done: FeedbackItem = { ...item, answers, learning, scope, status: "resolved", resolved_at: new Date().toISOString() };
+  const done: FeedbackItem = { ...item, answers, learning, scope, status: "resolved", resolved_at: new Date().toISOString(), credits: CREDITS.resolved };
   await save(c.client.id, done);
   return done;
 }

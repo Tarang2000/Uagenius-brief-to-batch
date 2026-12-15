@@ -564,10 +564,14 @@ function Feedback({ adId, fb, reload }: { adId: string; fb?: FeedbackItem; reloa
                 <input className="input mt-1 py-1.5 text-xs" value={answers[i] ?? ""} onChange={(e) => { const a = [...answers]; a[i] = e.target.value; setAnswers(a); }} />
               </label>
             ))}
+            <p className="text-[11px] text-muted">Answering earns 2 free ad credits: clarified clashes teach the agent the most.</p>
             <button className="btn w-full" disabled={busy || !answers.some(Boolean)} onClick={() => send({ feedback_id: fb.id, answers })}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Send answers</button>
           </div>
         ) : (
-          <p className="mt-2 rounded-lg bg-white/70 p-2"><b>The planner will use:</b> {fb.learning} <span className="text-muted">(applies to {fb.scope})</span></p>
+          <>
+            <p className="mt-2 rounded-lg bg-white/70 p-2"><b>The planner will use:</b> {fb.learning} <span className="text-muted">(applies to {fb.scope})</span></p>
+            {!!fb.credits && <p className="mt-1.5 font-semibold text-mint">+{fb.credits} free ad credit{fb.credits > 1 ? "s" : ""} earned for this insight</p>}
+          </>
         )}
         {err && <p className="mt-1 text-rose">{err}</p>}
       </div>
@@ -580,7 +584,7 @@ function Feedback({ adId, fb, reload }: { adId: string; fb?: FeedbackItem; reloa
       <div className="grid grid-cols-3 gap-1">{VERDICTS.map(([v, l, on]) => <button key={v} onClick={() => setVerdict(v)} className={`rounded-lg px-2 py-1.5 font-semibold ring-1 ring-line ${verdict === v ? on : "bg-white"}`}>{l}</button>)}</div>
       <div className="flex flex-wrap gap-1">{ASPECTS.map((a) => <button key={a} onClick={() => setAspects(aspects.includes(a) ? aspects.filter((x) => x !== a) : [...aspects, a])} className={`pill ${aspects.includes(a) ? "bg-ink text-white" : "bg-white"}`}>{a}</button>)}</div>
       <textarea className="input h-16 text-xs" placeholder="What worked or didn't, and why? e.g. hook too slow, client loved the croissant close-up" value={comment} onChange={(e) => setComment(e.target.value)} />
-      <p className="text-[11px] text-muted">We check this against the ad&apos;s results, this client&apos;s playbooks and market data. If it disagrees, we&apos;ll ask a quick question before the planner learns from it.</p>
+      <p className="text-[11px] text-muted">We check this against the ad&apos;s results, this client&apos;s playbooks and market data. If it disagrees, we&apos;ll ask a quick question before the planner learns from it. Each insight earns free ad credits.</p>
       <button className="btn w-full" disabled={!verdict || busy} onClick={() => send({ verdict, aspects, comment })}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />} Save feedback</button>
       {err && <p className="text-rose">{err}</p>}
     </div>
