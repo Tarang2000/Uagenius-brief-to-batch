@@ -247,6 +247,6 @@ export async function music(prompt: string): Promise<Timed<{ bytes: Buffer; shap
   }
   const shape = `${first.replace(/"[A-Za-z0-9+/=]{120,}"/g, '"<b64>"').slice(0, 500)} | pieces ${out.b64.length} fmt ${out.fmt ?? "?"}`;
   if (!out.b64.length) throw new Error(`music: no audio in stream ${shape}`);
-  const bytes = Buffer.from(out.b64.join(""), "base64");
+  const bytes = Buffer.concat(out.b64.map((b) => Buffer.from(b, "base64")));
   return { bytes, shape, cost: MUSIC_PRICE, ms: Date.now() - t0, model: MODELS.music };
 }
