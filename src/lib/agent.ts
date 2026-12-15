@@ -10,41 +10,42 @@ export const FORMATS = {
 export type Fmt = keyof typeof FORMATS;
 export const WORDS_PER_S = 2.7;
 
-const Shot = z.object({ visual: z.string(), motion: z.string() });
+const str = z.string().default("");
+const Shot = z.object({ visual: z.string(), motion: str });
 export const PlanSchema = z.object({
   inferred: z.object({
-    game: z.string(),
-    genre: z.string(),
-    audience: z.string(),
-    geo: z.string(),
-    networks: z.array(z.string()),
-    tone: z.string(),
-    cta: z.string(),
-    assumptions: z.array(z.string()),
+    game: str,
+    genre: str,
+    audience: str,
+    geo: str,
+    networks: z.array(z.string()).default([]),
+    tone: str,
+    cta: str,
+    assumptions: z.array(z.string()).default([]),
   }),
   question: z.string().nullable().optional(),
   concepts: z.array(
     z.object({
       id: z.string(),
-      name: z.string(),
-      insight: z.string(),
-      hypothesis: z.string(),
+      name: str,
+      insight: str,
+      hypothesis: str,
       body15: z.array(Shot),
       body30: z.array(Shot),
-      vo15: z.string(),
-      vo30: z.string(),
+      vo15: str,
+      vo30: str,
     }),
   ),
   hooks: z.array(
     z.object({
       id: z.string(),
       concept_id: z.string(),
-      template: z.string(),
-      angle: z.string(),
+      template: str,
+      angle: str,
       line: z.string(),
       visual: z.string(),
-      motion: z.string(),
-      hypothesis: z.string(),
+      motion: str,
+      hypothesis: str,
     }),
   ),
 });
@@ -76,6 +77,7 @@ Writing rules:
 - Visual descriptions are single continuous shots of gameplay-style 3D scenes in the game's art style. No on-screen text, UI, logos or real brands in visuals (captions are added later).
 - Motion describes camera and subject movement in one short sentence.
 - Never show anything that does not happen in the game (no fake fail-bait), and respect every brand "don't".
+- Every hook and every concept MUST have all listed fields, including "hypothesis" and "motion".
 - hypothesis: one sentence on what this hook or concept tests and why it might win.
 - If something essential is missing from the brief, fill it with a sensible assumption and list it in inferred.assumptions. Set question to null unless a wrong guess would waste the batch.
 
@@ -158,7 +160,7 @@ Return JSON {"score":1-10,"summary":"one sentence","issues":[{"target":"h2 | c1 
 }
 
 async function callPlanner(user: string) {
-  const r = await chatJSON<unknown>({ model: MODELS.planner, system: PLANNER_SYSTEM, user, maxTokens: 6000, temperature: 0.8 });
+  const r = await chatJSON<unknown>({ model: MODELS.planner, system: PLANNER_SYSTEM, user, maxTokens: 8000, temperature: 0.8 });
   const parsed = PlanSchema.safeParse(r.data);
   if (!parsed.success) throw new Error(`Planner returned an invalid plan: ${parsed.error.message.slice(0, 300)}`);
   return { ...r, plan: parsed.data };
