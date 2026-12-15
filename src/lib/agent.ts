@@ -1,7 +1,8 @@
 // The planning half of the agent: brief -> plan (concepts, hooks, storyboard) -> critic -> code checks.
 import { z } from "zod";
 import { chatJSON, MODELS, VIDEO_PRICE_PER_S, IMAGE_PRICE, VOICE_PRICE_PER_CHAR } from "./openrouter";
-import { HOOK_TEMPLATES, ANGLES, SAMPLE_TRENDS } from "./templates";
+import { HOOK_TEMPLATES, ANGLES } from "./templates";
+import { intelContext, Winner } from "./intel";
 
 export const FORMATS = {
   "15": { aspect: "9:16" as const, label: "15s 9:16 (Reels/Shorts)", hook: 4, body: [8], end: 3 },
@@ -83,15 +84,17 @@ Writing rules:
 
 Return JSON: {"inferred":{"game","genre","audience","geo","networks":[],"tone","cta","assumptions":[]},"question":null,"concepts":[{"id","name","insight","hypothesis","body15":[{"visual","motion"}],"body30":[{"visual","motion"},{"visual","motion"},{"visual","motion"}],"vo15","vo30"}],"hooks":[{"id","concept_id","template","angle","line","visual","motion","hypothesis"}]}`;
 
+let WINNERS: Winner[] = [];
+export function setWinners(w: Winner[]) { WINNERS = w; }
+
 function context(brand: Brand, memory: Memory, extra?: string) {
   const tmpl = HOOK_TEMPLATES.map((t) => `- ${t.id}: ${t.name}. ${t.how}`).join("\n");
-  const trends = SAMPLE_TRENDS.map((t) => `- ${t.template}: ${t.share}% of top creatives in ${t.genre} (${t.change}). ${t.note}`).join("\n");
   const mem = [
     memory.approved.length ? `Hooks this client approved before:\n${memory.approved.slice(-8).map((m) => `- [${m.template}/${m.angle}] "${m.line}"${m.note ? ` (${m.note})` : ""}`).join("\n")}` : "",
     memory.rejected.length ? `Hooks this client rejected (avoid similar):\n${memory.rejected.slice(-8).map((m) => `- [${m.template}/${m.angle}] "${m.line}"${m.note ? ` (${m.note})` : ""}`).join("\n")}` : "",
     memory.playbooks.length ? `Saved playbooks:\n${memory.playbooks.map((p) => `- ${p.name}: ${p.hooks.map((h) => h.template).join(", ")}`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
-  return `Brand kit:\n${JSON.stringify(brand, null, 1)}\n\nHook templates:\n${tmpl}\n\nTrend signals (sample data):\n${trends}\n\n${mem || "No brand memory yet."}${extra ? `\n\n${extra}` : ""}`;
+  return `Brand kit:\n${JSON.stringify(brand, null, 1)}\n\nHook templates:\n${tmpl}\n\n${intelContext(brand.genre, WINNERS)}\n\n${mem || "No brand memory yet."}${extra ? `\n\n${extra}` : ""}`;
 }
 
 export type Check = { level: "fixed" | "warn" | "block"; msg: string };

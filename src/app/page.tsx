@@ -3,7 +3,10 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { ArrowRight, FileText, Wand2, Clapperboard, CheckCircle2, LineChart, Palette, TrendingUp, BookMarked, ShieldCheck, Pencil, X, Clock, Coins, Film, Sparkles } from "lucide-react";
-import { SAMPLE_TRENDS, HOOK_TEMPLATES } from "@/lib/templates";
+import { HOOK_TEMPLATES } from "@/lib/templates";
+import { HOOK_TRENDS, INTEL_SOURCE } from "@/lib/intel";
+import { useClient } from "@/components/useClient";
+import BatchCard from "@/components/BatchCard";
 import AgentSteps from "@/components/AgentSteps";
 
 const DEMO_BRIEF = `Game: Bubble Bakery, a casual merge puzzle. Players merge pastries to restore a seaside bakery.
@@ -11,10 +14,6 @@ Goal: find new winning hooks for our Q1 US/UK install campaign. Our current crea
 Audience: women and men 25-45 who play casual puzzle games.
 Channels: Meta Reels and YouTube Shorts (15s vertical) plus YouTube in-stream (30s horizontal).
 Tone: cosy, bright, a little playful. CTA: Play free.`;
-
-type Brand = { game: string; genre: string; description: string; palette: Record<string, string>; dos: string[]; donts: string[]; cta: string; tone: string; references?: string[] };
-type Client = { id: string; name: string; agency: string; brand: Brand; memory: { approved: { line: string; template: string }[]; rejected: { line: string }[]; playbooks: { name: string; hooks: unknown[] }[] }; share_learnings: boolean };
-type PlanLite = { id: string; brief: string; status: string; est_cost: number; created_at: string; parent_id: string | null; thumbs: string[]; ads_total: number; ads_ready: number; approved: number; spent: number };
 
 const FLOW = [
   { icon: FileText, t: "Brief", d: "Paste it as the client sent it" },
@@ -26,22 +25,22 @@ const FLOW = [
 
 export default function Home() {
   const router = useRouter();
-  const [client, setClient] = useState<Client | null>(null);
-  const [plans, setPlans] = useState<PlanLite[]>([]);
-  const [cover, setCover] = useState<string | null>(null);
+  const { client, plans, cover, err, setErr, save } = useClient();
   const [brief, setBrief] = useState(DEMO_BRIEF);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
   const [brandText, setBrandText] = useState("");
   const [editBrand, setEditBrand] = useState(false);
   const [demo, setDemo] = useState(true);
 
+  useEffect(() => { if (client) setBrandText(JSON.stringify(client.brand, null, 2)); }, [client]);
   useEffect(() => {
-    fetch("/api/client").then((r) => r.json()).then((d) => {
-      if (d.error) return setErr(d.error);
-      setClient(d.client); setPlans(d.plans ?? []); setCover(d.cover); setBrandText(JSON.stringify(d.client.brand, null, 2));
-    });
+    const add = new URLSearchParams(window.location.search).get("add");
+    if (add) setBrief((b) => `${b}\n${add}`);
   }, []);
+  useEffect(() => {
+    if (client && !client.brand.game.startsWith("Bubble")) setBrief(`Game: ${client.brand.game}, ${client.brand.genre.toLowerCase()}.\nGoal: find new winning hooks for our next install campaign.\nAudience: \nChannels: Meta Reels and YouTube Shorts (15s vertical) plus YouTube in-stream (30s horizontal).\nTone: ${client.brand.tone}. CTA: ${client.brand.cta}.`);
+    else if (client) setBrief((b) => (b.startsWith("Game: Bubble") ? b : DEMO_BRIEF));
+  }, [client?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   async function plan() {
     setBusy(true); setErr("");
@@ -49,11 +48,7 @@ export default function Home() {
     if (d.error) { setErr(d.error); setBusy(false); return; }
     router.push(`/plan/${d.id}`);
   }
-  async function saveClient(patch: Record<string, unknown>) {
-    const d = await fetch("/api/client", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: client!.id, ...patch }) }).then((r) => r.json());
-    if (d.error) return setErr(d.error);
-    setClient(d.client); setEditBrand(false);
-  }
+  async function saveClient(patch: Record<string, unknown>) { if (await save(patch)) setEditBrand(false); }
   const words = brief.trim().split(/\s+/).length;
 
   return (
@@ -178,26 +173,11 @@ export default function Home() {
         <section id="batches" className="space-y-4">
           <div className="flex items-end justify-between">
             <div><h2 className="font-display text-xl font-bold">Recent batches</h2><p className="text-sm text-muted">Pick up where you left off.</p></div>
+            <Link href="/batches" className="text-sm font-semibold text-brand">See all</Link>
           </div>
           {plans.length === 0 && <div className="card text-sm text-muted">No batches yet. Plan your first one above.</div>}
           <div className="grid gap-4 sm:grid-cols-2">
-            {plans.map((p) => (
-              <Link key={p.id} href={`/plan/${p.id}`} className="card group p-0 transition hover:-translate-y-0.5 hover:shadow-lg">
-                <div className="flex h-32 gap-1 overflow-hidden rounded-t-2xl bg-gradient-to-br from-brand-soft to-coral-soft p-1">
-                  {p.thumbs.length ? p.thumbs.map((t) => <img key={t} src={t} alt="" className="h-full flex-1 rounded-xl object-cover" />) : <div className="grid flex-1 place-items-center text-xs text-muted">Awaiting approval</div>}
-                </div>
-                <div className="p-4">
-                  <div className="flex items-center justify-between">
-                    <StatusBadge p={p} />
-                    <span className="text-xs text-muted">{new Date(p.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
-                  </div>
-                  <div className="mt-2 line-clamp-1 text-sm font-semibold">{p.brief.split("\n")[0]}{p.parent_id ? " · round 2" : ""}</div>
-                  <div className="mt-3 flex gap-4 text-xs text-muted">
-                    <span>{p.ads_ready}/{p.ads_total || 10} ads</span><span>{p.approved} approved</span><span>${(p.spent || Number(p.est_cost)).toFixed(2)} {p.spent ? "spent" : "est."}</span>
-                  </div>
-                </div>
-              </Link>
-            ))}
+            {plans.slice(0, 4).map((p) => <BatchCard key={p.id} p={p} />)}
           </div>
         </section>
 
@@ -205,11 +185,11 @@ export default function Home() {
         <section id="intel" className="card self-start">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-coral" /><h3 className="font-display font-bold">What’s working now</h3></div>
-            <span className="pill bg-amber-soft text-amber">sample data</span>
+            <Link href="/intelligence" className="text-xs font-semibold text-brand">Open</Link>
           </div>
           <p className="mt-1 text-xs text-muted">Share of top casual-merge creatives by hook type, last 30 days.</p>
           <div className="mt-4 space-y-3.5">
-            {SAMPLE_TRENDS.map((t, i) => (
+            {HOOK_TRENDS["casual merge"].map((t, i) => (
               <div key={t.template}>
                 <div className="flex items-center justify-between text-sm">
                   <span className="font-medium">{HOOK_TEMPLATES.find((h) => h.id === t.template)?.name}</span>
@@ -223,7 +203,7 @@ export default function Home() {
               </div>
             ))}
           </div>
-          <p className="mt-4 rounded-xl bg-canvas p-3 text-[11px] leading-relaxed text-muted">Illustrative. In production this comes from the agency’s licensed intel tool and consented client results. The planner reads it when choosing hook templates.</p>
+          <p className="mt-4 rounded-xl bg-canvas p-3 text-[11px] leading-relaxed text-muted">{INTEL_SOURCE}. The planner reads this, competitor creatives, benchmarks and the winners library on every brief.</p>
         </section>
       </div>
 
@@ -241,8 +221,3 @@ export default function Home() {
   );
 }
 
-function StatusBadge({ p }: { p: PlanLite }) {
-  if (p.status === "draft") return <span className="pill bg-amber-soft text-amber">Needs approval</span>;
-  if (p.ads_total && p.ads_ready === p.ads_total) return <span className="pill bg-mint-soft text-mint">Ready to review</span>;
-  return <span className="pill bg-brand-soft text-brand">Rendering</span>;
-}

@@ -11,7 +11,7 @@ type Scene = { id: string; key: string; role: string; concept_id: string; hook_i
 type Ad = { id: string; hook_id: string; concept_id: string; format: string; scene_keys: string[]; status: string; render_url: string | null; qa: { score: number | null; flags: string[]; summary?: string; notes?: string[] } | null; cost: number; render_ms: number | null; approved: boolean | null; note: string | null; version: number };
 type Check = { level: string; msg: string };
 type State = {
-  plan: { id: string; brief: string; status: string; plan: Plan; critic: { score: number; summary: string; issues: { target: string; issue: string; fix: string; must_fix: boolean }[]; checks: Check[]; revised: boolean; demo_source?: string }; est_cost: number; budget_cap: number; created_at: string; approved_at: string | null; parent_id: string | null; clients: { id: string; name: string; brand: { game: string; cta: string } } };
+  plan: { id: string; brief: string; status: string; plan: Plan; critic: { score: number; summary: string; issues: { target: string; issue: string; fix: string; must_fix: boolean }[]; checks: Check[]; revised: boolean; demo_source?: string; inputs?: { source: string; genre: string; trends: number; creatives: number; benchmarks: number; winners: number } }; est_cost: number; budget_cap: number; created_at: string; approved_at: string | null; parent_id: string | null; clients: { id: string; name: string; brand: { game: string; cta: string } } };
   scenes: Scene[]; ads: Ad[]; events: { kind: string; model: string; cost: number; ms: number; created_at: string }[]; results: unknown[];
   spent: number; byKind: Record<string, { n: number; cost: number; ms: number }>; est: { total: number; perAd: number; video: number; images: number; voice: number; checks: number; ads: number } | null;
 };
@@ -155,6 +155,17 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
                 </details>
               </div>
             </div>
+            {s.plan.critic?.inputs && (
+              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-canvas px-4 py-3 text-xs">
+                <span className="font-semibold">What the agent read:</span>
+                <span className="pill bg-white">{s.plan.critic.inputs.trends} hook trends</span>
+                <span className="pill bg-white">{s.plan.critic.inputs.creatives} top competitor creatives</span>
+                <span className="pill bg-white">{s.plan.critic.inputs.benchmarks} network benchmarks</span>
+                <span className="pill bg-white">{s.plan.critic.inputs.winners} winners-library hooks</span>
+                <span className="pill bg-white">brand kit + memory</span>
+                <Link href="/intelligence" className="ml-auto font-semibold text-brand">{s.plan.critic.inputs.source.split(" · ")[0]}</Link>
+              </div>
+            )}
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <div className="relative min-w-64 flex-1">
                 <Wand className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />

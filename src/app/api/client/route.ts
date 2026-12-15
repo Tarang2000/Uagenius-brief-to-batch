@@ -3,10 +3,12 @@ import { getClient } from "@/lib/plans";
 import { ok, fail } from "@/lib/http";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
-    const client = await getClient();
-    const { data: plans } = await db().from("plans").select("id, brief, status, est_cost, created_at, parent_id").eq("client_id", client.id).not("plan", "is", null).order("created_at", { ascending: false }).limit(10);
+    const url = new URL(req.url);
+    const client = await getClient(url.searchParams.get("id") || undefined).catch(() => getClient());
+    const limit = Number(url.searchParams.get("limit") ?? 10);
+    const { data: plans } = await db().from("plans").select("id, brief, status, est_cost, created_at, parent_id").eq("client_id", client.id).not("plan", "is", null).order("created_at", { ascending: false }).limit(limit);
     const ids = (plans ?? []).map((p) => p.id);
     const [{ data: thumbs }, { data: ads }, { data: events }] = ids.length ? await Promise.all([
       db().from("scenes").select("plan_id, keyframe_url, key").in("plan_id", ids).eq("role", "hook").not("keyframe_url", "is", null),
