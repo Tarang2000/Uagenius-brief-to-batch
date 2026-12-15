@@ -58,30 +58,48 @@ export async function chatJSON<T = unknown>(opts: {
   temperature?: number;
 }): Promise<Timed<{ data: T; raw: string }>> {
   const t0 = Date.now();
-  const res = await fetch(`${BASE}/chat/completions`, {
-    method: "POST",
-    headers: headers(),
-    body: JSON.stringify({
-      model: opts.model,
-      max_tokens: opts.maxTokens ?? 4000,
-      temperature: opts.temperature ?? 0.7,
-      usage: { include: true },
-      messages: [
-        { role: "system", content: opts.system + "\n\nReply with a single JSON object only. No markdown fences, no prose." },
-        { role: "user", content: opts.user },
-      ],
-    }),
-  });
-  if (!res.ok) throw new Error(`chat ${opts.model} ${res.status}: ${(await res.text()).slice(0, 400)}`);
-  const json = await res.json();
-  const raw: string = json.choices?.[0]?.message?.content ?? "";
-  const usage = json.usage ?? {};
-  let cost = typeof usage.cost === "number" ? usage.cost : 0;
-  if (!cost && TOKEN_PRICE[opts.model]) {
-    const [pi, po] = TOKEN_PRICE[opts.model];
-    cost = (usage.prompt_tokens ?? 0) * pi + (usage.completion_tokens ?? 0) * po;
+  let lastErr = "";
+  let cost = 0;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const res = await fetch(`${BASE}/chat/completions`, {
+      method: "POST",
+      headers: headers(),
+      body: JSON.stringify({
+        model: opts.model,
+        max_tokens: opts.maxTokens ?? 4000,
+        temperature: opts.temperature ?? 0.7,
+        usage: { include: true },
+        messages: [
+          { role: "system", content: opts.system + "\n\nReply with a single JSON object only. No markdown fences, no prose." },
+          { role: "user", content: opts.user },
+        ],
+      }),
+    });
+    const text = await res.text();
+    if (!res.ok) throw new Error(`chat ${opts.model} ${res.status}: ${text.slice(0, 400)}`);
+    let json: { choices?: { message?: { content?: string }; finish_reason?: string }[]; usage?: { cost?: number; prompt_tokens?: number; completion_tokens?: number }; error?: { message?: string } };
+    try {
+      json = JSON.parse(text.trim());
+    } catch {
+      lastErr = `non-JSON response (${text.length} bytes): ${text.slice(0, 200)}`;
+      continue;
+    }
+    if (json.error) { lastErr = `provider error: ${json.error.message}`; continue; }
+    const raw: string = json.choices?.[0]?.message?.content ?? "";
+    const usage = json.usage ?? {};
+    let c = typeof usage.cost === "number" ? usage.cost : 0;
+    if (!c && TOKEN_PRICE[opts.model]) {
+      const [pi, po] = TOKEN_PRICE[opts.model];
+      c = (usage.prompt_tokens ?? 0) * pi + (usage.completion_tokens ?? 0) * po;
+    }
+    cost += c;
+    try {
+      return { data: parseJSON<T>(raw), raw, cost, ms: Date.now() - t0, model: opts.model };
+    } catch (e) {
+      lastErr = `could not parse model JSON (finish: ${json.choices?.[0]?.finish_reason}, ${raw.length} chars): ${(e as Error).message}`;
+    }
   }
-  return { data: parseJSON<T>(raw), raw, cost, ms: Date.now() - t0, model: opts.model };
+  throw new Error(`chat ${opts.model}: ${lastErr}`);
 }
 
 export function parseJSON<T>(raw: string): T {
