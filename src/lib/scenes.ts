@@ -5,6 +5,7 @@ import { db, upload, logEvent } from "./supabase";
 import { chatJSON, generateImage, submitVideo, pollVideo, downloadVideo, MODELS, VIDEO_PRICE_PER_S } from "./openrouter";
 import { FORMATS, Fmt, Brand, stylePrompt } from "./agent";
 import { kenBurns, probeDuration, tmpDir } from "./ffmpeg";
+import { demoSourceOf, demoStartScene, demoPollScene } from "./demo";
 
 export type SceneRow = {
   id: string; plan_id: string; key: string; role: string; concept_id: string; hook_id: string | null; format: Fmt;
@@ -49,6 +50,7 @@ export async function startScene(sceneId: string, instruction?: string) {
   const sb = db();
   let { data: s } = await sb.from("scenes").select("*").eq("id", sceneId).single();
   if (!s) throw new Error("scene not found");
+  if (await demoSourceOf(s.plan_id)) return demoStartScene(s, instruction);
   const brand = await brandFor(s.plan_id);
   let cost = 0;
 
@@ -106,6 +108,7 @@ export async function pollScene(sceneId: string) {
   const { data: s } = await sb.from("scenes").select("*").eq("id", sceneId).single();
   if (!s) throw new Error("scene not found");
   if (s.status !== "generating" || !s.polling_url) return { status: s.status };
+  if (s.polling_url === "demo") return demoPollScene(s);
   const job = await pollVideo(s.polling_url);
   if (job.status === "pending" || job.status === "in_progress") return { status: "generating", progress: job.progress };
 

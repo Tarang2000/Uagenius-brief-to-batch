@@ -3,6 +3,7 @@ import { db } from "@/lib/supabase";
 import { createPlan } from "@/lib/plans";
 import { ok, fail, Ctx } from "@/lib/http";
 import type { Plan } from "@/lib/agent";
+import { demoSourceOf, createDemoPlan } from "@/lib/demo";
 export const maxDuration = 300;
 
 export async function POST(_: Request, { params }: Ctx) {
@@ -22,7 +23,7 @@ export async function POST(_: Request, { params }: Ctx) {
     }).sort((a, b) => b.ipm - a.ipm);
     if (!lines.length) return fail("Upload results first", 400);
     const extra = `Results from the previous batch for this game (best first). Double down on what won, drop what lost, and test one new idea:\n${lines.map((l) => l.text).join("\n")}`;
-    const r = await createPlan(p.client_id, p.brief, id, extra);
+    const r = (await demoSourceOf(id)) ? await createDemoPlan(p.client_id, p.brief, id) : await createPlan(p.client_id, p.brief, id, extra);
     return ok(r);
   } catch (e) { return fail(e); }
 }

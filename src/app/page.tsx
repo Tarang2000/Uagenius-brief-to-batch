@@ -34,6 +34,7 @@ export default function Home() {
   const [err, setErr] = useState("");
   const [brandText, setBrandText] = useState("");
   const [editBrand, setEditBrand] = useState(false);
+  const [demo, setDemo] = useState(true);
 
   useEffect(() => {
     fetch("/api/client").then((r) => r.json()).then((d) => {
@@ -44,7 +45,7 @@ export default function Home() {
 
   async function plan() {
     setBusy(true); setErr("");
-    const d = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: client?.id, brief }) }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
+    const d = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: client?.id, brief, demo }) }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
     if (d.error) { setErr(d.error); setBusy(false); return; }
     router.push(`/plan/${d.id}`);
   }
@@ -57,7 +58,7 @@ export default function Home() {
 
   return (
     <div className="space-y-8">
-      {busy && <AgentSteps />}
+      {busy && <AgentSteps sub={demo ? "Demo mode: replaying a real run. No models are called and nothing is spent." : undefined} />}
 
       {/* Hero */}
       <section className="relative overflow-hidden rounded-3xl bg-ink px-8 py-9 text-white">
@@ -112,10 +113,16 @@ export default function Home() {
                 <div><div className="label">Est. cost</div><div className="font-semibold">~$8</div></div>
                 <div><div className="label">Budget cap</div><div className="font-semibold">$15</div></div>
               </div>
-              <button className="btn-brand" disabled={busy || !client} onClick={plan}>Plan the batch <ArrowRight className="h-4 w-4" /></button>
+              <div className="flex items-center gap-3">
+                <button type="button" onClick={() => setDemo(!demo)} className="flex items-center gap-2 text-sm" title="Demo mode replays the assets of a real batch so you can test the whole journey for free">
+                  <span className={`relative h-6 w-11 rounded-full transition ${demo ? "bg-amber" : "bg-mint"}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${demo ? "left-0.5" : "left-[22px]"}`} /></span>
+                  <span className="font-semibold">{demo ? "Demo" : "Live"}</span>
+                </button>
+                <button className="btn-brand" disabled={busy || !client} onClick={plan}>Plan the batch <ArrowRight className="h-4 w-4" /></button>
+              </div>
             </div>
             {err && <p className="mt-3 rounded-xl bg-rose-soft p-3 text-sm text-rose">{err}</p>}
-            <p className="mt-3 flex items-center gap-1.5 text-xs text-muted"><ShieldCheck className="h-3.5 w-3.5" /> Planning costs about $0.07. Nothing renders until you approve the plan and budget.</p>
+            <p className="mt-3 flex items-center gap-1.5 text-xs text-muted"><ShieldCheck className="h-3.5 w-3.5" /> {demo ? "Demo mode replays a real batch end to end in about 2 minutes. No models are called and nothing is spent. Switch to Live for real generation." : "Live mode: real models via OpenRouter. Planning costs about $0.07; nothing renders until you approve the plan and budget."}</p>
           </div>
         </section>
 

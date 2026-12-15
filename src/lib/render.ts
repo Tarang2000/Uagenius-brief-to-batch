@@ -4,6 +4,7 @@ import path from "node:path";
 import { db, upload, logEvent } from "./supabase";
 import { speech, chatJSON, MODELS } from "./openrouter";
 import { FORMATS, Fmt, Brand, Plan, WORDS_PER_S } from "./agent";
+import { demoSourceOf, demoRenderAd } from "./demo";
 import { run, tmpDir, probeDuration, assetPath, frameAt, wrap, esc } from "./ffmpeg";
 
 const MAX_SPEEDUP = 1.1;
@@ -21,6 +22,7 @@ export async function renderAd(adId: string) {
   const sb = db();
   const { data: ad } = await sb.from("ads").select("*").eq("id", adId).single();
   if (!ad) throw new Error("ad not found");
+  if (await demoSourceOf(ad.plan_id)) return demoRenderAd(adId);
   const { data: planRow } = await sb.from("plans").select("*, clients(brand)").eq("id", ad.plan_id).single();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const brand = (planRow as any).clients.brand as Brand;

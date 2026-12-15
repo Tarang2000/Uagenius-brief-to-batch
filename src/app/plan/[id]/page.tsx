@@ -11,7 +11,7 @@ type Scene = { id: string; key: string; role: string; concept_id: string; hook_i
 type Ad = { id: string; hook_id: string; concept_id: string; format: string; scene_keys: string[]; status: string; render_url: string | null; qa: { score: number | null; flags: string[]; summary?: string; notes?: string[] } | null; cost: number; render_ms: number | null; approved: boolean | null; note: string | null; version: number };
 type Check = { level: string; msg: string };
 type State = {
-  plan: { id: string; brief: string; status: string; plan: Plan; critic: { score: number; summary: string; issues: { target: string; issue: string; fix: string; must_fix: boolean }[]; checks: Check[]; revised: boolean }; est_cost: number; budget_cap: number; created_at: string; approved_at: string | null; parent_id: string | null; clients: { id: string; name: string; brand: { game: string; cta: string } } };
+  plan: { id: string; brief: string; status: string; plan: Plan; critic: { score: number; summary: string; issues: { target: string; issue: string; fix: string; must_fix: boolean }[]; checks: Check[]; revised: boolean; demo_source?: string }; est_cost: number; budget_cap: number; created_at: string; approved_at: string | null; parent_id: string | null; clients: { id: string; name: string; brand: { game: string; cta: string } } };
   scenes: Scene[]; ads: Ad[]; events: { kind: string; model: string; cost: number; ms: number; created_at: string }[]; results: unknown[];
   spent: number; byKind: Record<string, { n: number; cost: number; ms: number }>; est: { total: number; perAd: number; video: number; images: number; voice: number; checks: number; ads: number } | null;
 };
@@ -112,6 +112,7 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
         </div>
         <Stepper stage={stage} />
       </div>
+      {s.plan.critic?.demo_source && <p className="flex items-center gap-2 rounded-xl border border-amber/30 bg-amber-soft px-4 py-2.5 text-sm"><Info className="h-4 w-4 shrink-0 text-amber" /><span><b>Demo mode.</b> This batch replays the assets, QA results and measured costs of a real run, so you can test the whole journey. No models are called and nothing is spent.</span></p>}
       {err && <p className="flex items-center gap-2 rounded-xl bg-rose-soft p-3 text-sm text-rose"><AlertTriangle className="h-4 w-4" /> {err}</p>}
 
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
