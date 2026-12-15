@@ -18,12 +18,17 @@ export async function readPage(url: string): Promise<PageRead> {
     const r = await fetch(url, { signal: ctl.signal, headers: { "User-Agent": "Mozilla/5.0 (compatible; brief-reader/1.0)", "Accept-Language": "en" } });
     clearTimeout(t);
     if (!r.ok) return { url, ok: false, note: `HTTP ${r.status}` };
-    const html = (await r.text()).slice(0, 400_000);
+    const html = await r.text();
+    const ld = html.match(/<script[^>]+application\/ld\+json[^>]*>([\s\S]*?)<\/script>/i)?.[1];
+    let ldName: string | undefined, ldDesc: string | undefined, ldImg: string | undefined;
+    try { const j = ld ? JSON.parse(ld) : null; ldName = j?.name; ldDesc = j?.description; ldImg = typeof j?.image === "string" ? j.image : undefined; } catch { /* not JSON */ }
+    const title = clean(meta(html, "og:title") ?? ldName ?? html.match(/<title[^>]*>([^<]+)/i)?.[1]);
+    if (!title) return { url, ok: false, note: `no title found (${html.length} bytes from ${new URL(r.url).host})` };
     return {
       url, ok: true,
-      title: clean(meta(html, "og:title") ?? html.match(/<title[^>]*>([^<]+)/i)?.[1]),
-      description: clean(meta(html, "og:description") ?? meta(html, "description")),
-      image: meta(html, "og:image"),
+      title,
+      description: clean(meta(html, "og:description") ?? meta(html, "description") ?? ldDesc),
+      image: meta(html, "og:image") ?? ldImg,
     };
   } catch (e) {
     return { url, ok: false, note: (e as Error).name === "AbortError" ? "timed out" : (e as Error).message.slice(0, 80) };
