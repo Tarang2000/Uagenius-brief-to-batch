@@ -2,7 +2,8 @@
 // No model is called. Every demo plan is marked (critic.demo_source) and the UI says so.
 import { db, logEvent } from "./supabase";
 import { estimateCost, Plan } from "./agent";
-import { intelInputs, loadWinners, getClient } from "./plans";
+import { intelInputs, loadWinners, getClient, uploadsSummary } from "./plans";
+import type { Attachment } from "./intake";
 
 export const DEMO_SOURCE = process.env.DEMO_SOURCE_PLAN || "a73eb960-85d2-44ff-b374-0c8dac6f037b";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -14,12 +15,12 @@ export async function demoSourceOf(planId: string): Promise<string | null> {
   return (data?.critic as { demo_source?: string } | null)?.demo_source ?? null;
 }
 
-export async function createDemoPlan(clientId: string, brief: string, parentId?: string) {
+export async function createDemoPlan(clientId: string, brief: string, parentId?: string, files: Attachment[] = []) {
   const { data: src, error } = await db().from("plans").select("plan, critic").eq("id", DEMO_SOURCE).single();
   if (error || !src?.plan) throw new Error("Demo source batch not found. Set DEMO_SOURCE_PLAN to a finished batch id.");
   await sleep(3000); // let the planning screen play
   const client = await getClient(clientId);
-  const critic = { ...(src.critic ?? {}), demo_source: DEMO_SOURCE, inputs: intelInputs(client.brand.genre, await loadWinners()) };
+  const critic = { ...(src.critic ?? {}), demo_source: DEMO_SOURCE, inputs: { ...intelInputs(client.brand.genre, await loadWinners()), uploads: uploadsSummary(files) } };
   const est = estimateCost(src.plan as Plan);
   const { data: row, error: e2 } = await db().from("plans").insert({ client_id: clientId, brief, parent_id: parentId ?? null, plan: src.plan, critic, est_cost: est.total }).select().single();
   if (e2) throw new Error(e2.message);

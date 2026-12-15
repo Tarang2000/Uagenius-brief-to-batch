@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { ArrowRight, FileText, Wand2, Clapperboard, CheckCircle2, LineChart, Palette, TrendingUp, BookMarked, ShieldCheck, Pencil, X, Clock, Coins, Film, Sparkles } from "lucide-react";
+import { ArrowRight, Paperclip, ImagePlus, Loader2, FileText, Wand2, Clapperboard, CheckCircle2, LineChart, Palette, TrendingUp, BookMarked, ShieldCheck, Pencil, X, Clock, Coins, Film, Sparkles } from "lucide-react";
 import { HOOK_TEMPLATES } from "@/lib/templates";
 import { HOOK_TRENDS, INTEL_SOURCE } from "@/lib/intel";
 import { useClient } from "@/components/useClient";
@@ -31,6 +31,8 @@ export default function Home() {
   const [brandText, setBrandText] = useState("");
   const [editBrand, setEditBrand] = useState(false);
   const [demo, setDemo] = useState(true);
+  const [files, setFiles] = useState<{ kind: "image" | "doc"; name: string; url: string; text?: string; chars?: number }[]>([]);
+  const [uploading, setUploading] = useState(0);
 
   useEffect(() => { if (client) setBrandText(JSON.stringify(client.brand, null, 2)); }, [client]);
   useEffect(() => {
@@ -42,9 +44,24 @@ export default function Home() {
     else if (client) setBrief((b) => (b.startsWith("Game: Bubble") ? b : DEMO_BRIEF));
   }, [client?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Images and documents attached to the brief: uploaded at once, documents read to text on the server.
+  async function attach(list: FileList | null) {
+    if (!list) return;
+    setErr("");
+    for (const f of Array.from(list).slice(0, 6 - files.length)) {
+      if (f.size > 3_000_000) { setErr(`${f.name} is over 3 MB`); continue; }
+      setUploading((n) => n + 1);
+      const data = await new Promise<string>((res, rej) => { const r = new FileReader(); r.onload = () => res(String(r.result)); r.onerror = rej; r.readAsDataURL(f); });
+      const d = await fetch("/api/upload", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: f.name, data }) }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
+      setUploading((n) => n - 1);
+      if (d.error) setErr(`${f.name}: ${d.error}`);
+      else setFiles((fs) => [...fs, { kind: d.kind, name: d.name, url: d.url, text: d.text, chars: d.chars }]);
+    }
+  }
+
   async function plan() {
     setBusy(true); setErr("");
-    const d = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: client?.id, brief, demo }) }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
+    const d = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: client?.id, brief, demo, files }) }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
     if (d.error) { setErr(d.error); setBusy(false); return; }
     router.push(`/plan/${d.id}`);
   }
@@ -95,7 +112,37 @@ export default function Home() {
           </div>
           <div className="p-6">
             <label className="label">Client brief</label>
-            <textarea className="input mt-2 h-56 resize-none font-mono text-[13px] leading-relaxed" value={brief} onChange={(e) => setBrief(e.target.value)} />
+            <div
+              className="mt-2 rounded-2xl border border-line bg-white focus-within:border-brand"
+              onDragOver={(e) => e.preventDefault()}
+              onDrop={(e) => { e.preventDefault(); attach(e.dataTransfer.files); }}
+            >
+              <textarea className="h-56 w-full resize-none rounded-t-2xl bg-transparent px-4 py-3 font-mono text-[13px] leading-relaxed outline-none" value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="Paste the client brief, a store link, or drop files here" />
+              {files.length > 0 && (
+                <div className="flex flex-wrap gap-2 px-3 pb-2">
+                  {files.map((f, i) => (
+                    <span key={f.url} className="flex items-center gap-2 rounded-xl border border-line bg-canvas py-1 pl-1 pr-2 text-xs">
+                      {f.kind === "image" ? <img src={f.url} alt="" className="h-8 w-8 rounded-lg object-cover" /> : <span className="grid h-8 w-8 place-items-center rounded-lg bg-brand-soft text-brand"><FileText className="h-4 w-4" /></span>}
+                      <span className="max-w-40 truncate font-medium">{f.name}</span>
+                      {f.kind === "doc" && <span className="text-muted">{Math.round((f.chars ?? 0) / 100) / 10}k chars read</span>}
+                      <button onClick={() => setFiles((fs) => fs.filter((_, k) => k !== i))} className="text-muted hover:text-rose" aria-label={`Remove ${f.name}`}><X className="h-3.5 w-3.5" /></button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              <div className="flex items-center gap-1 border-t border-line px-2 py-1.5">
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted hover:bg-canvas hover:text-brand" title="Gameplay screenshots, product shots, store art or reference frames">
+                  <ImagePlus className="h-4 w-4" /> Image
+                  <input type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple className="hidden" onChange={(e) => { attach(e.target.files); e.target.value = ""; }} />
+                </label>
+                <label className="flex cursor-pointer items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted hover:bg-canvas hover:text-brand" title="Client brief, brand guidelines or past results as PDF, Word, TXT, MD or CSV">
+                  <Paperclip className="h-4 w-4" /> Document
+                  <input type="file" accept=".pdf,.docx,.txt,.md,.csv,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv" multiple className="hidden" onChange={(e) => { attach(e.target.files); e.target.value = ""; }} />
+                </label>
+                {uploading > 0 && <span className="flex items-center gap-1.5 text-xs text-muted"><Loader2 className="h-3.5 w-3.5 animate-spin" /> Reading {uploading} file{uploading > 1 ? "s" : ""}…</span>}
+                <span className="ml-auto pr-2 text-[11px] text-muted">Drop files here · up to 6 · 3 MB each</span>
+              </div>
+            </div>
             <div className="mt-3 flex flex-wrap gap-2">
               {["Add: target CPI under $2", "Add: avoid showing ads in the game", "Add: holiday theme"].map((c) => (
                 <button key={c} className="rounded-full border border-dashed border-line px-3 py-1 text-xs text-muted hover:border-brand hover:text-brand" onClick={() => setBrief((b) => `${b}\n${c.replace("Add: ", "")}.`)}>+ {c.replace("Add: ", "")}</button>
@@ -113,7 +160,7 @@ export default function Home() {
                   <span className={`relative h-6 w-11 rounded-full transition ${demo ? "bg-amber" : "bg-mint"}`}><span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-all ${demo ? "left-0.5" : "left-[22px]"}`} /></span>
                   <span className="font-semibold">{demo ? "Demo" : "Live"}</span>
                 </button>
-                <button className="btn-brand" disabled={busy || !client} onClick={plan}>Plan the batch <ArrowRight className="h-4 w-4" /></button>
+                <button className="btn-brand" disabled={busy || !client || uploading > 0} onClick={plan}>Plan the batch <ArrowRight className="h-4 w-4" /></button>
               </div>
             </div>
             {err && <p className="mt-3 rounded-xl bg-rose-soft p-3 text-sm text-rose">{err}</p>}

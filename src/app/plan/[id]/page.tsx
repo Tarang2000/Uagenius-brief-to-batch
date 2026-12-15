@@ -13,7 +13,7 @@ type Scene = { id: string; key: string; role: string; concept_id: string; hook_i
 type Ad = { id: string; hook_id: string; concept_id: string; format: string; scene_keys: string[]; status: string; render_url: string | null; qa: { score: number | null; flags: string[]; summary?: string; notes?: string[] } | null; cost: number; render_ms: number | null; approved: boolean | null; note: string | null; version: number };
 type Check = { level: string; msg: string };
 type State = {
-  plan: { id: string; brief: string; status: string; plan: Plan; critic: { score: number; summary: string; issues: { target: string; issue: string; fix: string; must_fix: boolean }[]; checks: Check[]; revised: boolean; demo_source?: string; inputs?: { source: string; genre: string; trends: number; creatives: number; benchmarks: number; winners: number } }; est_cost: number; budget_cap: number; created_at: string; approved_at: string | null; parent_id: string | null; clients: { id: string; name: string; brand: { game: string; cta: string }; memory?: { feedback?: FeedbackItem[] } } };
+  plan: { id: string; brief: string; status: string; plan: Plan; critic: { score: number; summary: string; issues: { target: string; issue: string; fix: string; must_fix: boolean }[]; checks: Check[]; revised: boolean; demo_source?: string; inputs?: { source: string; genre: string; trends: number; creatives: number; benchmarks: number; winners: number; uploads?: { kind: string; name: string; url: string; chars?: number }[]; pages?: { url: string; ok: boolean; title?: string }[] } }; est_cost: number; budget_cap: number; created_at: string; approved_at: string | null; parent_id: string | null; clients: { id: string; name: string; brand: { game: string; cta: string }; memory?: { feedback?: FeedbackItem[] } } };
   scenes: Scene[]; ads: Ad[]; events: { kind: string; model: string; cost: number; ms: number; created_at: string }[]; results: unknown[];
   spent: number; byKind: Record<string, { n: number; cost: number; ms: number }>; est: { total: number; perAd: number; video: number; images: number; voice: number; checks: number; ads: number } | null;
 };
@@ -165,6 +165,8 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
                 <span className="pill bg-white">{s.plan.critic.inputs.benchmarks} network benchmarks</span>
                 <span className="pill bg-white">{s.plan.critic.inputs.winners} winners-library hooks</span>
                 <span className="pill bg-white">brand kit + memory</span>
+                {(s.plan.critic.inputs.pages ?? []).map((p) => <span key={p.url} className="pill bg-white" title={p.url}>{p.ok ? `link: ${p.title?.slice(0, 40)}` : "link not readable"}</span>)}
+                {(s.plan.critic.inputs.uploads ?? []).map((u) => <a key={u.url} href={u.url} target="_blank" rel="noreferrer" className="pill bg-white hover:text-brand">{u.kind === "image" ? "image" : "doc"}: {u.name}</a>)}
                 <Link href="/intelligence" className="ml-auto font-semibold text-brand">{s.plan.critic.inputs.source.split(" · ")[0]}</Link>
               </div>
             )}

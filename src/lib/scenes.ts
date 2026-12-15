@@ -22,8 +22,11 @@ async function brandFor(planId: string): Promise<Brand> {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const brand = (data as any).clients.brand as Brand;
   // Product images read from a store URL in the brief join the brand references for keyframes.
-  const pageImgs = (((data?.critic as { inputs?: { pages?: { image?: string }[] } } | null)?.inputs?.pages ?? []).map((p) => p.image).filter(Boolean)) as string[];
-  return pageImgs.length ? { ...brand, references: [...(brand.references ?? []), ...pageImgs].slice(0, 4) } : brand;
+  const inputs = (data?.critic as { inputs?: { pages?: { image?: string }[]; uploads?: { kind: string; url: string }[] } } | null)?.inputs;
+  const pageImgs = ((inputs?.pages ?? []).map((p) => p.image).filter(Boolean)) as string[];
+  // Images attached in the brief box come first: the strategist chose them for this batch.
+  const upImgs = (inputs?.uploads ?? []).filter((u) => u.kind === "image").map((u) => u.url);
+  return pageImgs.length || upImgs.length ? { ...brand, references: [...upImgs, ...(brand.references ?? []), ...pageImgs].slice(0, 4) } : brand;
 }
 
 function keyframePrompt(s: SceneRow, brand: Brand) {

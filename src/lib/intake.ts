@@ -42,3 +42,36 @@ export async function readBriefUrls(brief: string) {
     : "";
   return { pages, text };
 }
+
+// Files attached in the brief box. Images steer the planner (it sees them) and the keyframes
+// (they join the brand references). Documents are read by code and their text goes to the planner.
+export type Attachment = { kind: "image" | "doc"; name: string; url: string; text?: string; chars?: number };
+
+export async function extractText(bytes: Buffer, kind: string): Promise<string> {
+  if (kind === "pdf") {
+    const { extractText: pdfText, getDocumentProxy } = await import("unpdf");
+    const pdf = await getDocumentProxy(new Uint8Array(bytes));
+    const { text } = await pdfText(pdf, { mergePages: true });
+    return String(text).replace(/\s+\n/g, "\n").trim();
+  }
+  if (kind === "docx") {
+    const mammoth = await import("mammoth");
+    return (await mammoth.extractRawText({ buffer: bytes })).value.trim();
+  }
+  return bytes.toString("utf8").trim();
+}
+
+export function attachmentsText(files: Attachment[] = []) {
+  const docs = files.filter((f) => f.kind === "doc" && f.text);
+  const imgs = files.filter((f) => f.kind === "image");
+  const parts: string[] = [];
+  if (imgs.length) parts.push(`Images attached by the strategist (shown to you; also used as visual references for keyframes): ${imgs.map((i) => i.name).join(", ")}. Match the game's real look in them; do not invent features they don't show.`);
+  // Up to ~12k characters across documents keeps the planner prompt well inside its budget.
+  let budget = 12000;
+  for (const d of docs) {
+    const t = d.text!.slice(0, Math.max(0, budget));
+    budget -= t.length;
+    if (t) parts.push(`Document attached by the strategist, "${d.name}" (read by code${d.chars && d.chars > t.length ? `, first ${t.length} of ${d.chars} characters` : ""}):\n${t}`);
+  }
+  return parts.join("\n\n");
+}

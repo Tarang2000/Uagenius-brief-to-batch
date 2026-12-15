@@ -164,7 +164,9 @@ Return JSON {"score":1-10,"summary":"one sentence","issues":[{"target":"h2 | c1 
   });
 }
 
-async function callPlanner(user: string) {
+async function callPlanner(text: string, images: string[] = []) {
+  // Attached images go to the planner as image parts so it sees the game's real look.
+  const user = images.length ? [{ type: "text" as const, text }, ...images.slice(0, 4).map((url) => ({ type: "image_url" as const, image_url: { url } }))] : text;
   const r = await chatJSON<unknown>({ model: MODELS.planner, system: PLANNER_SYSTEM, user, maxTokens: 8000, temperature: 0.8 });
   const parsed = PlanSchema.safeParse(r.data);
   if (!parsed.success) throw new Error(`Planner returned an invalid plan: ${parsed.error.message.slice(0, 300)}`);
@@ -178,9 +180,9 @@ export type PlanRun = {
 };
 
 // Plan -> critic -> (one automatic revision if the critic found must-fix issues) -> code checks.
-export async function makePlan(brief: string, brand: Brand, memory: Memory, extra?: string): Promise<PlanRun> {
+export async function makePlan(brief: string, brand: Brand, memory: Memory, extra?: string, images: string[] = []): Promise<PlanRun> {
   const steps: PlanRun["steps"] = [];
-  const p = await callPlanner(`${context(brand, memory, extra)}\n\nBrief from the agency strategist:\n${brief}`);
+  const p = await callPlanner(`${context(brand, memory, extra)}\n\nBrief from the agency strategist:\n${brief}`, images);
   steps.push({ kind: "plan", model: p.model, cost: p.cost, ms: p.ms });
   let plan = p.plan;
   const c = await critic(plan, brand);
@@ -189,7 +191,7 @@ export async function makePlan(brief: string, brand: Brand, memory: Memory, extr
   let revised = false;
   const mustFix = (review.issues ?? []).filter((i) => i.must_fix);
   if (mustFix.length) {
-    const r = await callPlanner(`${context(brand, memory, extra)}\n\nBrief:\n${brief}\n\nYour previous plan:\n${JSON.stringify(plan)}\n\nA reviewer found these must-fix issues. Fix them and keep everything else:\n${mustFix.map((i) => `- ${i.target}: ${i.issue} -> ${i.fix}`).join("\n")}`);
+    const r = await callPlanner(`${context(brand, memory, extra)}\n\nBrief:\n${brief}\n\nYour previous plan:\n${JSON.stringify(plan)}\n\nA reviewer found these must-fix issues. Fix them and keep everything else:\n${mustFix.map((i) => `- ${i.target}: ${i.issue} -> ${i.fix}`).join("\n")}`, images);
     steps.push({ kind: "revise(auto)", model: r.model, cost: r.cost, ms: r.ms });
     plan = r.plan;
     revised = true;
