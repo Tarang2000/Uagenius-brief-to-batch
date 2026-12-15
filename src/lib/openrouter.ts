@@ -28,7 +28,9 @@ export const MODELS = {
   bodyVideo: "google/veo-3.1-lite",
   altVideo: "bytedance/seedance-2.0-mini",
   voice: "elevenlabs/eleven-flash-v2.5",
+  music: "google/lyria-3-clip-preview",
 };
+export const MUSIC_PRICE = 0.04; // per 30s clip (OpenRouter list price, 15 Dec 2026)
 
 // List prices (USD) used when a response carries no cost. Read from OpenRouter on 15 Dec 2026.
 const TOKEN_PRICE: Record<string, [number, number]> = {
@@ -213,3 +215,33 @@ export async function speech(opts: { text: string; model?: string; voice?: strin
   return { bytes, cost: opts.text.length * VOICE_PRICE_PER_CHAR, ms: Date.now() - t0, model };
 }
 
+
+// Music bed via Lyria 3 Clip (30s). The audio comes back inside the chat response; find it wherever it sits.
+function findAudio(v: unknown, depth = 0): string | null {
+  if (depth > 8 || v == null) return null;
+  if (typeof v === "string") {
+    if (v.startsWith("data:audio")) return v;
+    if (v.length > 5000 && /^[A-Za-z0-9+/=\s]+$/.test(v.slice(0, 200))) return v;
+    return null;
+  }
+  if (Array.isArray(v)) { for (const x of v) { const r = findAudio(x, depth + 1); if (r) return r; } return null; }
+  if (typeof v === "object") { for (const x of Object.values(v as Record<string, unknown>)) { const r = findAudio(x, depth + 1); if (r) return r; } }
+  return null;
+}
+
+export async function music(prompt: string): Promise<Timed<{ bytes: Buffer; shape: string }>> {
+  const t0 = Date.now();
+  const res = await fetch(`${BASE}/chat/completions`, {
+    method: "POST",
+    headers: headers(),
+    body: JSON.stringify({ model: MODELS.music, modalities: ["text", "audio"], messages: [{ role: "user", content: prompt }] }),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`music ${res.status}: ${text.slice(0, 300)}`);
+  let json: unknown; try { json = JSON.parse(text); } catch { json = null; }
+  const shape = json ? JSON.stringify(json, (_, v) => (typeof v === "string" && v.length > 120 ? `<${v.length} chars>` : v)).slice(0, 800) : text.slice(0, 300);
+  const found = json ? findAudio((json as { choices?: unknown }).choices ?? json) : null;
+  if (!found) throw new Error(`music: no audio in response ${shape}`);
+  const b64 = found.startsWith("data:") ? found.slice(found.indexOf(",") + 1) : found;
+  return { bytes: Buffer.from(b64.replace(/\s/g, ""), "base64"), shape, cost: MUSIC_PRICE, ms: Date.now() - t0, model: MODELS.music };
+}
