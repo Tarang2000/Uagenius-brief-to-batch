@@ -126,13 +126,13 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
           <div className="label">What the agent assumed · nothing is blocked</div>
           <ul className="mt-2 space-y-2 text-sm">
             {s.stated!.map((a, i) => (
-              <li key={i} className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                <Info className="h-4 w-4 shrink-0 text-amber" />
-                <span><b>Assumed:</b> {a.text} <span className="text-muted">{a.send}</span></span>
-                {a.action === "brand" && <Link href="/brand" className="text-xs font-semibold text-brand">Open brand kit</Link>}
-                {a.action === "replan" && <Link href="/" className="text-xs font-semibold text-brand">New batch</Link>}
+              <li key={i} className="flex items-start gap-2">
+                <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
+                <span className="flex-1"><b>Assumed:</b> {a.text} <span className="text-muted">{a.send}</span></span>
+                {a.action === "brand" && <Link href="/brand" className="shrink-0 text-xs font-semibold text-brand">Open brand kit</Link>}
+                {a.action === "replan" && <Link href="/" className="shrink-0 text-xs font-semibold text-brand">New batch</Link>}
                 {a.action === "rerender" && readyAds.length > 0 && (
-                  <button className="text-xs font-semibold text-brand disabled:opacity-50" disabled={!!busy} onClick={() => act("rerender", async () => { for (const ad of readyAds) await post(`/api/ad/${ad.id}/render`); return {}; })}>
+                  <button className="shrink-0 text-xs font-semibold text-brand disabled:opacity-50" disabled={!!busy} onClick={() => act("rerender", async () => { for (const ad of readyAds) await post(`/api/ad/${ad.id}/render`); return {}; })}>
                     {busy === "rerender" ? "Re-rendering…" : `Redo ${readyAds.length} ads`}
                   </button>
                 )}
