@@ -2,7 +2,7 @@
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { db, upload, logEvent } from "./supabase";
-import { speech, chatJSON, MODELS } from "./openrouter";
+import { speech, chatJSON, music, MODELS } from "./openrouter";
 import { FORMATS, Fmt, Brand, Plan, WORDS_PER_S } from "./agent";
 import { demoSourceOf, demoRenderAd } from "./demo";
 import { run, tmpDir, probeDuration, assetPath, frameAt, wrap, esc } from "./ffmpeg";
@@ -84,8 +84,18 @@ export async function renderAd(adId: string) {
     notes.push(`Voice failed (${(e as Error).message.slice(0, 80)}); captions only.`);
   }
 
+  // Music: one Lyria clip per batch, shared by all its ads; the bundled loop if it fails.
+  let musicFile: string | undefined;
+  try {
+    const url = await musicFor(ad.plan_id, planRow, brand, plan);
+    if (url) { musicFile = path.join(dir, "music.mp3"); await fetchTo(url, musicFile); }
+  } catch (e) { notes.push(`Music model failed (${(e as Error).message.slice(0, 60)}); used the stock loop.`); musicFile = undefined; }
+  // Logo on the end card, if the brand kit has one.
+  let logoFile: string | undefined;
+  if (brand.logo) { try { logoFile = path.join(dir, "logo.img"); await fetchTo(brand.logo, logoFile); } catch { logoFile = undefined; notes.push("Logo could not be downloaded; end card without logo."); } }
+
   const out = path.join(dir, "ad.mp4");
-  await assemble({ dir, out, clipFiles, durs, endDur, W, H, brand, hookLine: hook.line, bodyVo, voice, portrait });
+  await assemble({ dir, out, clipFiles, durs, endDur, W, H, brand, hookLine: hook.line, bodyVo, voice, portrait, musicFile, logoFile });
   const finalDur = await probeDuration(out);
   const url = await upload(`${ad.plan_id}/ads/${fmt}_${hook.id}_v${(ad.version ?? 0) + 1}.mp4`, await fs.readFile(out), "video/mp4");
   const renderMs = Date.now() - t0;
@@ -126,8 +136,8 @@ Score 1-10: 8+ ready to run, 6-7 fine with minor issues, 5 or less needs a fix. 
 export type VoicePart = { file: string; start: number; dur: number; tempo: number };
 
 // Pure assembly: clips + captions + end card + music + voice -> one mp4. No database, so it can be tested locally.
-export async function assemble(o: { dir: string; out: string; clipFiles: string[]; durs: number[]; endDur: number; W: number; H: number; brand: Brand; hookLine: string; bodyVo: string; voice: VoicePart[]; portrait: boolean }) {
-  const { dir, out, clipFiles, durs, endDur, W, H, brand, hookLine, bodyVo, voice, portrait } = o;
+export async function assemble(o: { dir: string; out: string; clipFiles: string[]; durs: number[]; endDur: number; W: number; H: number; brand: Brand; hookLine: string; bodyVo: string; voice: VoicePart[]; portrait: boolean; musicFile?: string; logoFile?: string }) {
+  const { dir, out, clipFiles, durs, endDur, W, H, brand, hookLine, bodyVo, voice, portrait, musicFile, logoFile } = o;
   const hook = { line: hookLine };
   const hookDur = durs[0];
   const bodyDur = durs.slice(1).reduce((a, b) => a + b, 0);
@@ -180,11 +190,19 @@ export async function assemble(o: { dir: string; out: string; clipFiles: string[
   filters.push(`color=c=${bg}:s=${W}x${H}:d=${endDur}:r=30,format=yuv420p,` +
     `drawbox=x=(iw-${btnW})/2:y=ih*${portrait ? 0.56 : 0.6}:w=${btnW}:h=${btnH}:color=${hex(brand.palette.primary ?? "#FF9F7A")}@1:t=fill[vend]`);
   filters.push(`${clipFiles.map((_, i) => `[v${i}]`).join("")}[vend]concat=n=${clipFiles.length + 1}:v=1:a=0,format=yuv420p[vc]`);
-  filters.push(`[vc]ass=filename=${esc(assFile)}:fontsdir=${esc(fontsDir)}[vout]`);
+  let extra = 0;
+  if (logoFile) {
+    const li = clipFiles.length; extra = 1;
+    inputs.push("-i", logoFile);
+    const lh = Math.round(H * (portrait ? 0.14 : 0.18));
+    filters.push(`[${li}:v]scale=-1:${lh},format=rgba[lg]`);
+    filters.push(`[vc][lg]overlay=x=(W-w)/2:y=H*${portrait ? 0.2 : 0.12}:enable='gte(t,${hookDur + bodyDur})',format=yuv420p[vcl]`);
+  }
+  filters.push(`[${logoFile ? "vcl" : "vc"}]ass=filename=${esc(assFile)}:fontsdir=${esc(fontsDir)}[vout]`);
 
   // Audio: music bed + voice parts, then loudness to -14 LUFS.
-  const musicIdx = clipFiles.length;
-  inputs.push("-stream_loop", "-1", "-i", assetPath("music", "cosy-loop.mp3"));
+  const musicIdx = clipFiles.length + extra;
+  inputs.push("-stream_loop", "-1", "-i", musicFile ?? assetPath("music", "cosy-loop.mp3"));
   filters.push(`[${musicIdx}:a]atrim=duration=${total},volume=${voice.length ? 0.22 : 0.5},afade=t=out:st=${total - 1.2}:d=1.2,asetpts=PTS-STARTPTS[mus]`);
   const mixIn = ["[mus]"];
   voice.forEach((v, i) => {
@@ -200,3 +218,25 @@ export async function assemble(o: { dir: string; out: string; clipFiles: string[
 }
 
 export const _test = { WORDS_PER_S, esc };
+
+// One music bed per batch, generated on first render and cached on the plan.
+async function musicFor(planId: string, planRow: { critic?: Record<string, unknown> | null }, brand: Brand, plan: Plan): Promise<string | null> {
+  const sb = db();
+  const { data } = await sb.from("plans").select("critic").eq("id", planId).single();
+  const critic = (data?.critic ?? planRow.critic ?? {}) as Record<string, unknown>;
+  if (typeof critic.music_url === "string") return critic.music_url;
+  if (critic.music_failed) return null;
+  const prompt = `30-second instrumental music bed for a mobile game video ad. Game: ${brand.game} (${brand.genre}). Mood: ${brand.tone}. ${plan.inferred?.tone ?? ""}. Light, loopable, steady tempo, leaves room for a voiceover. No vocals, no lyrics.`;
+  try {
+    const m = await music(prompt);
+    const url = await upload(`${planId}/music.mp3`, m.bytes, "audio/mpeg");
+    await logEvent({ plan_id: planId, kind: "music", model: m.model, cost: m.cost, ms: m.ms });
+    const { data: fresh } = await sb.from("plans").select("critic").eq("id", planId).single();
+    await sb.from("plans").update({ critic: { ...(fresh?.critic ?? {}), music_url: url } }).eq("id", planId);
+    return url;
+  } catch (e) {
+    const { data: fresh } = await sb.from("plans").select("critic").eq("id", planId).single();
+    await sb.from("plans").update({ critic: { ...(fresh?.critic ?? {}), music_failed: (e as Error).message.slice(0, 200) } }).eq("id", planId);
+    throw e;
+  }
+}

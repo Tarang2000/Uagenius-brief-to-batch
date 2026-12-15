@@ -216,17 +216,16 @@ export async function speech(opts: { text: string; model?: string; voice?: strin
 }
 
 
-// Music bed via Lyria 3 Clip (30s). The audio comes back inside the chat response; find it wherever it sits.
-function findAudio(v: unknown, depth = 0): string | null {
-  if (depth > 8 || v == null) return null;
-  if (typeof v === "string") {
-    if (v.startsWith("data:audio")) return v;
-    if (v.length > 5000 && /^[A-Za-z0-9+/=\s]+$/.test(v.slice(0, 200))) return v;
-    return null;
+// Music bed via Lyria 3 Clip (30s). Audio output needs streaming; the audio arrives as base64 pieces in the deltas.
+function collectAudio(v: unknown, out: { b64: string[]; fmt?: string }, key = "", depth = 0) {
+  if (depth > 10 || v == null) return;
+  if (typeof v === "string") { if (v.startsWith("data:audio")) out.b64.push(v.slice(v.indexOf(",") + 1)); return; }
+  if (Array.isArray(v)) { v.forEach((x) => collectAudio(x, out, key, depth + 1)); return; }
+  if (typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if ((key === "audio" || key === "input_audio") && typeof o.data === "string") { out.b64.push(o.data); if (typeof o.format === "string") out.fmt = o.format; }
+    for (const [k, x] of Object.entries(o)) if (!(k === "data" && (key === "audio" || key === "input_audio"))) collectAudio(x, out, k, depth + 1);
   }
-  if (Array.isArray(v)) { for (const x of v) { const r = findAudio(x, depth + 1); if (r) return r; } return null; }
-  if (typeof v === "object") { for (const x of Object.values(v as Record<string, unknown>)) { const r = findAudio(x, depth + 1); if (r) return r; } }
-  return null;
 }
 
 export async function music(prompt: string): Promise<Timed<{ bytes: Buffer; shape: string }>> {
@@ -234,14 +233,20 @@ export async function music(prompt: string): Promise<Timed<{ bytes: Buffer; shap
   const res = await fetch(`${BASE}/chat/completions`, {
     method: "POST",
     headers: headers(),
-    body: JSON.stringify({ model: MODELS.music, modalities: ["text", "audio"], messages: [{ role: "user", content: prompt }] }),
+    body: JSON.stringify({ model: MODELS.music, stream: true, modalities: ["text", "audio"], audio: { format: "mp3" }, messages: [{ role: "user", content: prompt }] }),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`music ${res.status}: ${text.slice(0, 300)}`);
-  let json: unknown; try { json = JSON.parse(text); } catch { json = null; }
-  const shape = json ? JSON.stringify(json, (_, v) => (typeof v === "string" && v.length > 120 ? `<${v.length} chars>` : v)).slice(0, 800) : text.slice(0, 300);
-  const found = json ? findAudio((json as { choices?: unknown }).choices ?? json) : null;
-  if (!found) throw new Error(`music: no audio in response ${shape}`);
-  const b64 = found.startsWith("data:") ? found.slice(found.indexOf(",") + 1) : found;
-  return { bytes: Buffer.from(b64.replace(/\s/g, ""), "base64"), shape, cost: MUSIC_PRICE, ms: Date.now() - t0, model: MODELS.music };
+  const out: { b64: string[]; fmt?: string } = { b64: [] };
+  let first = "";
+  for (const line of text.split("\n")) {
+    if (!line.startsWith("data:")) continue;
+    const d = line.slice(5).trim();
+    if (!d || d === "[DONE]") continue;
+    try { const j = JSON.parse(d); if (!first) first = d; collectAudio(j, out); } catch { /* keep-alive */ }
+  }
+  const shape = `${first.replace(/"[A-Za-z0-9+/=]{120,}"/g, '"<b64>"').slice(0, 500)} | pieces ${out.b64.length} fmt ${out.fmt ?? "?"}`;
+  if (!out.b64.length) throw new Error(`music: no audio in stream ${shape}`);
+  const bytes = Buffer.from(out.b64.join(""), "base64");
+  return { bytes, shape, cost: MUSIC_PRICE, ms: Date.now() - t0, model: MODELS.music };
 }

@@ -55,7 +55,7 @@ export type Plan = z.infer<typeof PlanSchema>;
 export type Brand = {
   game: string; genre: string; description: string;
   palette: Record<string, string>; font?: string; tone: string;
-  dos: string[]; donts: string[]; cta: string; references?: string[];
+  dos: string[]; donts: string[]; cta: string; references?: string[]; logo?: string;
 };
 export type Memory = { approved: MemItem[]; rejected: MemItem[]; playbooks: { name: string; hooks: MemItem[] }[]; feedback?: FeedbackItem[] };
 export type MemItem = { template: string; angle: string; line: string; note?: string };

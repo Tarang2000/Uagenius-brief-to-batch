@@ -18,9 +18,12 @@ const MAX_KEYFRAME_TRIES = 3; // first try + 2 retries
 const MAX_VIDEO_TRIES = 2; // per model, before falling back
 
 async function brandFor(planId: string): Promise<Brand> {
-  const { data } = await db().from("plans").select("client_id, clients(brand)").eq("id", planId).single();
+  const { data } = await db().from("plans").select("client_id, critic, clients(brand)").eq("id", planId).single();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data as any).clients.brand as Brand;
+  const brand = (data as any).clients.brand as Brand;
+  // Product images read from a store URL in the brief join the brand references for keyframes.
+  const pageImgs = (((data?.critic as { inputs?: { pages?: { image?: string }[] } } | null)?.inputs?.pages ?? []).map((p) => p.image).filter(Boolean)) as string[];
+  return pageImgs.length ? { ...brand, references: [...(brand.references ?? []), ...pageImgs].slice(0, 4) } : brand;
 }
 
 function keyframePrompt(s: SceneRow, brand: Brand) {

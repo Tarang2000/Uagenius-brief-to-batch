@@ -1,5 +1,6 @@
 import { db, logEvent } from "./supabase";
 import { Brand, Memory, PlanRun, estimateCost, makePlan, setWinners } from "./agent";
+import { readBriefUrls } from "./intake";
 import { SEED_WINNERS, Winner, INTEL_SOURCE, TOP_CREATIVES, BENCHMARKS, HOOK_TRENDS, genreKey } from "./intel";
 
 // Winners library: seed winners plus approved hooks from every client that consented to share.
@@ -35,8 +36,12 @@ export async function createPlan(clientId: string, brief: string, parentId?: str
   const { data: row, error } = await db().from("plans").insert({ client_id: client.id, brief, parent_id: parentId ?? null }).select().single();
   if (error) throw new Error(error.message);
   const winners = await loadWinners();
-  const run = await makePlan(brief, client.brand, client.memory, extra);
-  (run.critic as Record<string, unknown>).inputs = intelInputs(client.brand.genre, winners);
+  const read = await readBriefUrls(brief);
+  // Product images from the store page steer keyframes along with the brand references.
+  const pageImages = read.pages.map((p) => p.image).filter(Boolean) as string[];
+  const brand = pageImages.length ? { ...client.brand, references: [...(client.brand.references ?? []), ...pageImages].slice(0, 4) } : client.brand;
+  const run = await makePlan(brief, brand, client.memory, [read.text, extra].filter(Boolean).join("\n\n") || undefined);
+  (run.critic as Record<string, unknown>).inputs = { ...intelInputs(client.brand.genre, winners), pages: read.pages };
   const est = await savePlanRun(row.id, run);
   return { id: row.id as string, est };
 }
