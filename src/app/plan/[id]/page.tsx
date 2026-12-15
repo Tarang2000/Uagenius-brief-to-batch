@@ -383,8 +383,13 @@ function AdCard({ ad, p, scenes, planId, reload }: { ad: Ad; p: Plan; scenes: Sc
           <div className="text-sm font-semibold leading-snug">“{h?.line}”</div>
           <ScoreBadge score={ad.qa?.score} />
         </div>
-        <div className="mt-2 flex flex-wrap gap-1"><span className="pill">{tmplName(h?.template ?? "")}</span><span className={`pill ${ANGLE_COLOR[h?.angle ?? ""] ?? ""}`}>{h?.angle}</span><span className="pill">${Number(ad.cost).toFixed(2)} render</span></div>
-        {flags.length > 0 && <ul className="mt-3 space-y-1 rounded-xl bg-amber-soft p-2.5 text-xs text-ink/80">{flags.map((f, i) => <li key={i} className="flex gap-1.5"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-amber" />{f}</li>)}</ul>}
+        <div className="mt-2 flex flex-wrap gap-1"><span className="pill">{tmplName(h?.template ?? "")}</span><span className={`pill ${ANGLE_COLOR[h?.angle ?? ""] ?? ""}`}>{h?.angle}</span></div>
+        {flags.length > 0 && (
+          <div className="mt-3 rounded-xl bg-amber-soft p-2.5 text-xs text-ink/80">
+            <ul className="space-y-1">{flags.slice(0, 2).map((f, i) => <li key={i} className="flex gap-1.5"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-amber" /><span className="line-clamp-3">{f}</span></li>)}</ul>
+            {flags.length > 2 && <details className="mt-1"><summary className="cursor-pointer font-medium text-amber">{flags.length - 2} more</summary><ul className="mt-1 space-y-1">{flags.slice(2).map((f, i) => <li key={i} className="flex gap-1.5"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-amber" />{f}</li>)}</ul></details>}
+          </div>
+        )}
         {(ad.qa?.notes ?? []).map((n, i) => <p key={i} className="mt-2 text-xs text-muted">{n}</p>)}
         {ad.status === "ready" && (
           <div className="mt-auto space-y-2 pt-4">
@@ -392,8 +397,8 @@ function AdCard({ ad, p, scenes, planId, reload }: { ad: Ad; p: Plan; scenes: Sc
             <div className="grid grid-cols-2 gap-1.5">
               <button className="btn-ghost border-mint/40 text-mint hover:bg-mint-soft" disabled={!!busy} onClick={() => review(true)}><ThumbsUp className="h-4 w-4" /> Approve</button>
               <button className="btn-ghost border-rose/30 text-rose hover:bg-rose-soft" disabled={!!busy} onClick={() => review(false)}><ThumbsDown className="h-4 w-4" /> Reject</button>
-              <button className="btn-ghost" onClick={() => setEdit(!edit)}><Wand2 className="h-4 w-4" /> Change a scene</button>
-              <button className="btn-ghost" disabled={!!busy} onClick={more}>{busy === "more" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} More like this</button>
+              <button className="btn-ghost" onClick={() => setEdit(!edit)}><Wand2 className="h-4 w-4" /> Edit scene</button>
+              <button className="btn-ghost" disabled={!!busy} onClick={more}>{busy === "more" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} More hooks</button>
             </div>
           </div>
         )}
