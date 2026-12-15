@@ -1,23 +1,26 @@
 import type { Metadata } from "next";
-import Link from "next/link";
+import { Inter, Plus_Jakarta_Sans } from "next/font/google";
+import Sidebar from "@/components/Sidebar";
 import "./globals.css";
+
+const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
+const jakarta = Plus_Jakarta_Sans({ subsets: ["latin"], variable: "--font-jakarta", weight: ["600", "700", "800"] });
 
 export const metadata: Metadata = {
   title: "UAgenius · Brief to test batch",
-  description: "Prototype: an agent that turns a game UA brief into a test batch of video ads",
+  description: "Turn a game UA brief into a tested batch of video ads.",
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return (
-    <html lang="en">
-      <body className="antialiased bg-stone-50 text-stone-900">
-        <header className="border-b border-stone-200 bg-white">
-          <div className="mx-auto max-w-6xl px-6 py-3 flex items-center gap-3">
-            <Link href="/" className="font-semibold tracking-tight">UAgenius</Link>
-            <span className="text-sm text-stone-500">Brief → test batch · prototype</span>
-          </div>
-        </header>
-        <main className="mx-auto max-w-6xl px-6 py-8">{children}</main>
+    <html lang="en" className={`${inter.variable} ${jakarta.variable}`}>
+      <body className="antialiased">
+        <div className="flex min-h-screen">
+          <Sidebar />
+          <main className="min-w-0 flex-1">
+            <div className="mx-auto max-w-7xl px-6 py-8 lg:px-10">{children}</div>
+          </main>
+        </div>
       </body>
     </html>
   );

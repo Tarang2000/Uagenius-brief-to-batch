@@ -1,7 +1,10 @@
 "use client";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { ArrowRight, FileText, Wand2, Clapperboard, CheckCircle2, LineChart, Palette, TrendingUp, BookMarked, ShieldCheck, Pencil, X, Clock, Coins, Film, Sparkles } from "lucide-react";
 import { SAMPLE_TRENDS, HOOK_TEMPLATES } from "@/lib/templates";
+import AgentSteps from "@/components/AgentSteps";
 
 const DEMO_BRIEF = `Game: Bubble Bakery, a casual merge puzzle. Players merge pastries to restore a seaside bakery.
 Goal: find new winning hooks for our Q1 US/UK install campaign. Our current creatives are fatiguing (CTR down ~30% in 3 weeks).
@@ -9,114 +12,230 @@ Audience: women and men 25-45 who play casual puzzle games.
 Channels: Meta Reels and YouTube Shorts (15s vertical) plus YouTube in-stream (30s horizontal).
 Tone: cosy, bright, a little playful. CTA: Play free.`;
 
-type Client = { id: string; name: string; agency: string; brand: Record<string, unknown> & { game: string; palette: Record<string, string>; dos: string[]; donts: string[]; cta: string; references?: string[] }; memory: { approved: unknown[]; rejected: unknown[]; playbooks: { name: string }[] }; share_learnings: boolean };
-type PlanLite = { id: string; brief: string; status: string; est_cost: number; created_at: string; parent_id: string | null };
+type Brand = { game: string; genre: string; description: string; palette: Record<string, string>; dos: string[]; donts: string[]; cta: string; tone: string; references?: string[] };
+type Client = { id: string; name: string; agency: string; brand: Brand; memory: { approved: { line: string; template: string }[]; rejected: { line: string }[]; playbooks: { name: string; hooks: unknown[] }[] }; share_learnings: boolean };
+type PlanLite = { id: string; brief: string; status: string; est_cost: number; created_at: string; parent_id: string | null; thumbs: string[]; ads_total: number; ads_ready: number; approved: number; spent: number };
+
+const FLOW = [
+  { icon: FileText, t: "Brief", d: "Paste it as the client sent it" },
+  { icon: Wand2, t: "Plan", d: "3 concepts, 5 hooks, costed" },
+  { icon: Clapperboard, t: "Render", d: "10 ads, 2 formats" },
+  { icon: CheckCircle2, t: "Review", d: "Only what's flagged" },
+  { icon: LineChart, t: "Learn", d: "Results shape round 2" },
+];
 
 export default function Home() {
   const router = useRouter();
   const [client, setClient] = useState<Client | null>(null);
   const [plans, setPlans] = useState<PlanLite[]>([]);
+  const [cover, setCover] = useState<string | null>(null);
   const [brief, setBrief] = useState(DEMO_BRIEF);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
   const [brandText, setBrandText] = useState("");
   const [editBrand, setEditBrand] = useState(false);
-  const [t0, setT0] = useState(0);
-  const [tick, setTick] = useState(0);
 
   useEffect(() => {
     fetch("/api/client").then((r) => r.json()).then((d) => {
       if (d.error) return setErr(d.error);
-      setClient(d.client); setPlans(d.plans ?? []); setBrandText(JSON.stringify(d.client.brand, null, 2));
+      setClient(d.client); setPlans(d.plans ?? []); setCover(d.cover); setBrandText(JSON.stringify(d.client.brand, null, 2));
     });
   }, []);
-  useEffect(() => { if (!busy) return; const i = setInterval(() => setTick((x) => x + 1), 1000); return () => clearInterval(i); }, [busy]);
 
   async function plan() {
-    setBusy(true); setErr(""); setT0(Date.now());
-    const r = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: client?.id, brief }) });
-    const d = await r.json();
+    setBusy(true); setErr("");
+    const d = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: client?.id, brief }) }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
     if (d.error) { setErr(d.error); setBusy(false); return; }
     router.push(`/plan/${d.id}`);
   }
-  async function saveBrand(patch: Record<string, unknown>) {
-    const r = await fetch("/api/client", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: client!.id, ...patch }) });
-    const d = await r.json();
+  async function saveClient(patch: Record<string, unknown>) {
+    const d = await fetch("/api/client", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: client!.id, ...patch }) }).then((r) => r.json());
     if (d.error) return setErr(d.error);
     setClient(d.client); setEditBrand(false);
   }
+  const words = brief.trim().split(/\s+/).length;
 
   return (
-    <div className="grid gap-6 lg:grid-cols-[1fr_340px]">
-      <section className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">New test batch</h1>
-          <p className="text-stone-600 mt-1 text-sm">Paste the client brief. The agent plans 3 concepts and 5 hooks, you approve the plan and budget, then it renders 10 ads (5 hooks × 2 formats) and flags only what needs your eyes.</p>
-        </div>
-        <div className="card space-y-3">
-          <div className="label">Brief</div>
-          <textarea className="w-full h-48 rounded-lg border border-stone-300 p-3 text-sm font-mono" value={brief} onChange={(e) => setBrief(e.target.value)} />
-          <div className="flex items-center gap-3">
-            <button className="btn" disabled={busy || !client} onClick={plan}>{busy ? "Planning…" : "Plan the batch"}</button>
-            {busy && <span className="text-sm text-stone-500">Opus is writing the plan, then Haiku reviews it · {Math.round((Date.now() - t0) / 1000)}s{tick < 0 ? "" : ""}</span>}
+    <div className="space-y-8">
+      {busy && <AgentSteps />}
+
+      {/* Hero */}
+      <section className="relative overflow-hidden rounded-3xl bg-ink px-8 py-9 text-white">
+        <div className="pointer-events-none absolute -right-24 -top-24 h-80 w-80 rounded-full bg-brand/40 blur-3xl" />
+        <div className="pointer-events-none absolute -bottom-32 right-40 h-72 w-72 rounded-full bg-coral/30 blur-3xl" />
+        <div className="relative grid gap-8 lg:grid-cols-[1.2fr_1fr] lg:items-center">
+          <div>
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/80"><Sparkles className="h-3.5 w-3.5" /> Brief-to-batch agent</div>
+            <h1 className="mt-4 font-display text-4xl font-extrabold leading-[1.1] tracking-tight lg:text-5xl">Brief in.<br /><span className="bg-gradient-to-r from-[#b9a6ff] to-[#ffb199] bg-clip-text text-transparent">Test batch out.</span></h1>
+            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-white/70">Turn a client brief into 10 on-brand video ads built to test, with 5 hooks in 2 formats. You approve the plan once, then review only what the agent flags.</p>
+            <div className="mt-6 flex flex-wrap gap-5 text-sm text-white/80">
+              <span className="flex items-center gap-1.5"><Clock className="h-4 w-4 text-[#b9a6ff]" /> ~12 min per batch</span>
+              <span className="flex items-center gap-1.5"><Coins className="h-4 w-4 text-[#ffb199]" /> ~$0.80 per ad</span>
+              <span className="flex items-center gap-1.5"><Film className="h-4 w-4 text-[#7fe0c4]" /> 15s 9:16 + 30s 16:9</span>
+            </div>
           </div>
-          {err && <p className="text-sm text-red-600">{err}</p>}
+          <ol className="grid grid-cols-5 gap-2">
+            {FLOW.map(({ icon: Icon, t, d }, i) => (
+              <li key={t} className="rounded-2xl bg-white/[0.06] p-3 ring-1 ring-white/10">
+                <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-to-br from-brand to-coral"><Icon className="h-4 w-4" /></div>
+                <div className="mt-3 text-[10px] font-semibold text-white/50">STEP {i + 1}</div>
+                <div className="text-sm font-semibold">{t}</div>
+                <div className="mt-0.5 text-[11px] leading-snug text-white/55">{d}</div>
+              </li>
+            ))}
+          </ol>
         </div>
-        {plans.length > 0 && (
-          <div className="card">
-            <div className="label mb-2">Recent batches</div>
-            <ul className="divide-y divide-stone-100">
-              {plans.map((p) => (
-                <li key={p.id} className="py-2 flex items-center justify-between text-sm">
-                  <a className="hover:underline truncate max-w-md" href={`/plan/${p.id}`}>{p.brief.split("\n")[0]}{p.parent_id ? " (next round)" : ""}</a>
-                  <span className="text-stone-500">{p.status} · est ${Number(p.est_cost).toFixed(2)} · {new Date(p.created_at).toLocaleString()}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-        )}
       </section>
 
-      <aside className="space-y-6">
-        {client && (
-          <div className="card space-y-3">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="label">Client</div>
-                <div className="font-medium">{client.name}</div>
-                <div className="text-xs text-stone-500">via {client.agency}</div>
-              </div>
-              <div className="flex gap-1">{Object.values(client.brand.palette).map((c) => <span key={c} className="h-5 w-5 rounded-full border border-stone-200" style={{ background: c }} />)}</div>
+      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+        {/* Brief composer */}
+        <section className="card p-0">
+          <div className="flex items-center justify-between border-b border-line px-6 py-4">
+            <div>
+              <h2 className="font-display text-lg font-bold">New test batch</h2>
+              <p className="text-sm text-muted">for {client?.name ?? "…"} · {client?.brand.game ?? ""}</p>
             </div>
-            <div className="text-sm"><span className="font-medium">{client.brand.game}</span> · CTA “{client.brand.cta}”</div>
-            <div className="text-xs text-stone-600">Don’t: {client.brand.donts.join(" · ")}</div>
-            <div className="text-xs text-stone-600">Brand memory: {client.memory.approved.length} approved, {client.memory.rejected.length} rejected hooks, {client.memory.playbooks.length} playbooks</div>
-            <label className="flex items-center gap-2 text-xs">
-              <input type="checkbox" checked={client.share_learnings} onChange={(e) => saveBrand({ share_learnings: e.target.checked })} />
-              Client consents to share anonymised results with the agency’s cross-client learnings
-            </label>
-            <button className="btn-ghost" onClick={() => setEditBrand(!editBrand)}>{editBrand ? "Close" : "Edit brand kit"}</button>
-            {editBrand && (
-              <div className="space-y-2">
-                <p className="text-xs text-stone-500">Add reference image URLs under &quot;references&quot; to steer keyframes toward real game art.</p>
-                <textarea className="w-full h-64 rounded border border-stone-300 p-2 text-xs font-mono" value={brandText} onChange={(e) => setBrandText(e.target.value)} />
-                <button className="btn" onClick={() => { try { saveBrand({ brand: JSON.parse(brandText) }); } catch { setErr("Brand kit is not valid JSON"); } }}>Save brand kit</button>
+            <span className="pill">{words} words</span>
+          </div>
+          <div className="p-6">
+            <label className="label">Client brief</label>
+            <textarea className="input mt-2 h-56 resize-none font-mono text-[13px] leading-relaxed" value={brief} onChange={(e) => setBrief(e.target.value)} />
+            <div className="mt-3 flex flex-wrap gap-2">
+              {["Add: target CPI under $2", "Add: avoid showing ads in the game", "Add: holiday theme"].map((c) => (
+                <button key={c} className="rounded-full border border-dashed border-line px-3 py-1 text-xs text-muted hover:border-brand hover:text-brand" onClick={() => setBrief((b) => `${b}\n${c.replace("Add: ", "")}.`)}>+ {c.replace("Add: ", "")}</button>
+              ))}
+            </div>
+            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-canvas p-4">
+              <div className="flex gap-6 text-sm">
+                <div><div className="label">Output</div><div className="font-semibold">10 ads</div></div>
+                <div><div className="label">Formats</div><div className="font-semibold">9:16 · 16:9</div></div>
+                <div><div className="label">Est. cost</div><div className="font-semibold">~$8</div></div>
+                <div><div className="label">Budget cap</div><div className="font-semibold">$15</div></div>
+              </div>
+              <button className="btn-brand" disabled={busy || !client} onClick={plan}>Plan the batch <ArrowRight className="h-4 w-4" /></button>
+            </div>
+            {err && <p className="mt-3 rounded-xl bg-rose-soft p-3 text-sm text-rose">{err}</p>}
+            <p className="mt-3 flex items-center gap-1.5 text-xs text-muted"><ShieldCheck className="h-3.5 w-3.5" /> Planning costs about $0.07. Nothing renders until you approve the plan and budget.</p>
+          </div>
+        </section>
+
+        {/* Client */}
+        <aside className="space-y-6">
+          <section id="brand" className="card overflow-hidden p-0">
+            <div className="relative h-36 bg-gradient-to-br from-[#ffd9c9] via-[#fff4e0] to-[#c9f1e4]">
+              {cover && <img src={cover} alt="" className="absolute inset-0 h-full w-full object-cover" />}
+              <div className="absolute inset-0 bg-gradient-to-t from-black/50 to-transparent" />
+              <div className="absolute bottom-3 left-4 right-4 flex items-end justify-between text-white">
+                <div>
+                  <div className="font-display text-xl font-bold drop-shadow">{client?.brand.game ?? " "}</div>
+                  <div className="text-xs text-white/85">{client?.brand.genre}</div>
+                </div>
+                <div className="flex -space-x-1.5">{client && Object.values(client.brand.palette).map((c) => <span key={c} className="h-6 w-6 rounded-full border-2 border-white shadow" style={{ background: c }} />)}</div>
+              </div>
+            </div>
+            {client && (
+              <div className="space-y-4 p-5">
+                <div className="flex items-center justify-between">
+                  <div><div className="font-semibold">{client.name}</div><div className="text-xs text-muted">Client of {client.agency}</div></div>
+                  <button className="btn-ghost px-2.5 py-1.5 text-xs" onClick={() => setEditBrand(true)}><Pencil className="h-3.5 w-3.5" /> Edit kit</button>
+                </div>
+                <div className="grid grid-cols-2 gap-3 text-xs">
+                  <div className="rounded-xl bg-mint-soft p-3"><div className="font-semibold text-mint">Do</div><ul className="mt-1 space-y-0.5 text-ink/75">{client.brand.dos.map((d) => <li key={d}>• {d}</li>)}</ul></div>
+                  <div className="rounded-xl bg-rose-soft p-3"><div className="font-semibold text-rose">Don’t</div><ul className="mt-1 space-y-0.5 text-ink/75">{client.brand.donts.map((d) => <li key={d}>• {d}</li>)}</ul></div>
+                </div>
+                <div className="flex items-center justify-between rounded-xl border border-line p-3 text-xs">
+                  <span className="text-muted">Tone</span><span className="font-medium">{client.brand.tone}</span>
+                </div>
+                <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-line p-3 text-xs">
+                  <input type="checkbox" className="mt-0.5 accent-brand" checked={client.share_learnings} onChange={(e) => saveClient({ share_learnings: e.target.checked })} />
+                  <span><span className="font-semibold">Share anonymised results</span><br /><span className="text-muted">Client consents to its results improving the agency’s cross-client playbooks.</span></span>
+                </label>
               </div>
             )}
-          </div>
-        )}
-        <div className="card space-y-2">
-          <div className="flex items-center justify-between"><div className="label">What’s working in casual merge</div><span className="pill">sample data</span></div>
-          {SAMPLE_TRENDS.map((t) => (
-            <div key={t.template} className="text-sm">
-              <div className="flex justify-between"><span>{HOOK_TEMPLATES.find((h) => h.id === t.template)?.name}</span><span className="text-stone-500">{t.share}% · {t.change}</span></div>
-              <div className="h-1.5 rounded bg-stone-100"><div className="h-1.5 rounded bg-orange-300" style={{ width: `${t.share * 2.5}%` }} /></div>
-              <div className="text-xs text-stone-500 mt-0.5">{t.note}</div>
+          </section>
+
+          <section id="memory" className="card">
+            <div className="flex items-center gap-2"><BookMarked className="h-4 w-4 text-brand" /><h3 className="font-display font-bold">Brand memory</h3></div>
+            <div className="mt-3 grid grid-cols-3 gap-2 text-center">
+              <div className="rounded-xl bg-mint-soft p-2"><div className="font-display text-xl font-bold text-mint">{client?.memory.approved.length ?? 0}</div><div className="text-[11px] text-muted">approved</div></div>
+              <div className="rounded-xl bg-rose-soft p-2"><div className="font-display text-xl font-bold text-rose">{client?.memory.rejected.length ?? 0}</div><div className="text-[11px] text-muted">rejected</div></div>
+              <div className="rounded-xl bg-brand-soft p-2"><div className="font-display text-xl font-bold text-brand">{client?.memory.playbooks.length ?? 0}</div><div className="text-[11px] text-muted">playbooks</div></div>
             </div>
-          ))}
-          <p className="text-xs text-stone-400 pt-1">Illustrative. In production this comes from the agency’s licensed intel tool and consented client results, not resold third-party data. The planner reads it.</p>
+            <p className="mt-3 text-xs text-muted">Every approve, reject and note is fed into the next plan for this client.</p>
+          </section>
+        </aside>
+      </div>
+
+      <div className="grid gap-6 lg:grid-cols-[1fr_360px]">
+        {/* Batches */}
+        <section id="batches" className="space-y-4">
+          <div className="flex items-end justify-between">
+            <div><h2 className="font-display text-xl font-bold">Recent batches</h2><p className="text-sm text-muted">Pick up where you left off.</p></div>
+          </div>
+          {plans.length === 0 && <div className="card text-sm text-muted">No batches yet. Plan your first one above.</div>}
+          <div className="grid gap-4 sm:grid-cols-2">
+            {plans.map((p) => (
+              <Link key={p.id} href={`/plan/${p.id}`} className="card group p-0 transition hover:-translate-y-0.5 hover:shadow-lg">
+                <div className="flex h-32 gap-1 overflow-hidden rounded-t-2xl bg-gradient-to-br from-brand-soft to-coral-soft p-1">
+                  {p.thumbs.length ? p.thumbs.map((t) => <img key={t} src={t} alt="" className="h-full flex-1 rounded-xl object-cover" />) : <div className="grid flex-1 place-items-center text-xs text-muted">Awaiting approval</div>}
+                </div>
+                <div className="p-4">
+                  <div className="flex items-center justify-between">
+                    <StatusBadge p={p} />
+                    <span className="text-xs text-muted">{new Date(p.created_at).toLocaleString([], { dateStyle: "medium", timeStyle: "short" })}</span>
+                  </div>
+                  <div className="mt-2 line-clamp-1 text-sm font-semibold">{p.brief.split("\n")[0]}{p.parent_id ? " · round 2" : ""}</div>
+                  <div className="mt-3 flex gap-4 text-xs text-muted">
+                    <span>{p.ads_ready}/{p.ads_total || 10} ads</span><span>{p.approved} approved</span><span>${(p.spent || Number(p.est_cost)).toFixed(2)} {p.spent ? "spent" : "est."}</span>
+                  </div>
+                </div>
+              </Link>
+            ))}
+          </div>
+        </section>
+
+        {/* Intelligence */}
+        <section id="intel" className="card self-start">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2"><TrendingUp className="h-4 w-4 text-coral" /><h3 className="font-display font-bold">What’s working now</h3></div>
+            <span className="pill bg-amber-soft text-amber">sample data</span>
+          </div>
+          <p className="mt-1 text-xs text-muted">Share of top casual-merge creatives by hook type, last 30 days.</p>
+          <div className="mt-4 space-y-3.5">
+            {SAMPLE_TRENDS.map((t, i) => (
+              <div key={t.template}>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="font-medium">{HOOK_TEMPLATES.find((h) => h.id === t.template)?.name}</span>
+                  <span className={`text-xs font-semibold ${t.change.startsWith("+") ? "text-mint" : t.change.startsWith("-") ? "text-rose" : "text-muted"}`}>{t.change}</span>
+                </div>
+                <div className="mt-1 flex items-center gap-2">
+                  <div className="h-2 flex-1 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full" style={{ width: `${t.share * 3}%`, background: ["#6d4aff", "#8b6dff", "#ff7a59", "#ff9e85", "#19b38a"][i] }} /></div>
+                  <span className="w-8 text-right text-xs text-muted">{t.share}%</span>
+                </div>
+                <div className="mt-0.5 text-[11px] text-muted">{t.note}</div>
+              </div>
+            ))}
+          </div>
+          <p className="mt-4 rounded-xl bg-canvas p-3 text-[11px] leading-relaxed text-muted">Illustrative. In production this comes from the agency’s licensed intel tool and consented client results. The planner reads it when choosing hook templates.</p>
+        </section>
+      </div>
+
+      {editBrand && client && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-ink/40 p-6 backdrop-blur-sm">
+          <div className="w-full max-w-2xl rounded-3xl bg-white p-6 shadow-2xl">
+            <div className="flex items-center justify-between"><div className="flex items-center gap-2"><Palette className="h-4 w-4 text-brand" /><h3 className="font-display text-lg font-bold">Brand kit · {client.name}</h3></div><button onClick={() => setEditBrand(false)}><X className="h-5 w-5 text-muted" /></button></div>
+            <p className="mt-1 text-sm text-muted">Add image URLs under &quot;references&quot; to steer keyframes toward real game art.</p>
+            <textarea className="input mt-4 h-80 font-mono text-xs" value={brandText} onChange={(e) => setBrandText(e.target.value)} />
+            <div className="mt-4 flex justify-end gap-2"><button className="btn-ghost" onClick={() => setEditBrand(false)}>Cancel</button><button className="btn" onClick={() => { try { saveClient({ brand: JSON.parse(brandText) }); } catch { setErr("Brand kit is not valid JSON"); } }}>Save brand kit</button></div>
+          </div>
         </div>
-      </aside>
+      )}
     </div>
   );
+}
+
+function StatusBadge({ p }: { p: PlanLite }) {
+  if (p.status === "draft") return <span className="pill bg-amber-soft text-amber">Needs approval</span>;
+  if (p.ads_total && p.ads_ready === p.ads_total) return <span className="pill bg-mint-soft text-mint">Ready to review</span>;
+  return <span className="pill bg-brand-soft text-brand">Rendering</span>;
 }

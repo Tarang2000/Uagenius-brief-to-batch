@@ -1,8 +1,33 @@
 @import "tailwindcss";
 
-body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; }
-.card { @apply rounded-xl border border-stone-200 bg-white p-5; }
-.btn { @apply inline-flex items-center gap-2 rounded-lg bg-stone-900 px-4 py-2 text-sm font-medium text-white hover:bg-stone-700 disabled:opacity-40; }
-.btn-ghost { @apply inline-flex items-center gap-2 rounded-lg border border-stone-300 px-3 py-1.5 text-sm hover:bg-stone-100 disabled:opacity-40; }
-.label { @apply text-xs font-medium uppercase tracking-wide text-stone-500; }
-.pill { @apply inline-block rounded-full bg-stone-100 px-2 py-0.5 text-xs text-stone-700; }
+@theme {
+  --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
+  --font-display: var(--font-jakarta), var(--font-inter), ui-sans-serif, sans-serif;
+  --color-ink: #14121f;
+  --color-muted: #6b6880;
+  --color-line: #e8e6f0;
+  --color-canvas: #f6f5fa;
+  --color-brand: #6d4aff;
+  --color-brand-soft: #efebff;
+  --color-coral: #ff7a59;
+  --color-coral-soft: #fff0eb;
+  --color-mint: #19b38a;
+  --color-mint-soft: #e5f7f1;
+  --color-amber: #f5a524;
+  --color-amber-soft: #fff6e5;
+  --color-rose: #ef4454;
+  --color-rose-soft: #fdecee;
+}
+
+body { @apply bg-canvas text-ink font-sans; }
+.font-display { font-family: var(--font-display); }
+.card { @apply rounded-2xl border border-line bg-white p-5 shadow-[0_1px_2px_rgba(20,18,31,0.04)]; }
+.btn { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-ink px-4 py-2.5 text-sm font-semibold text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-40; }
+.btn-brand { @apply inline-flex items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-brand to-coral px-5 py-2.5 text-sm font-semibold text-white shadow-lg shadow-brand/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40; }
+.btn-ghost { @apply inline-flex items-center justify-center gap-1.5 rounded-xl border border-line bg-white px-3 py-2 text-sm font-medium text-ink transition hover:border-ink/20 hover:bg-canvas disabled:cursor-not-allowed disabled:opacity-40; }
+.label { @apply text-[11px] font-semibold uppercase tracking-[0.08em] text-muted; }
+.pill { @apply inline-flex items-center gap-1 rounded-full bg-canvas px-2 py-0.5 text-[11px] font-medium text-ink/80; }
+.input { @apply w-full rounded-xl border border-line bg-white px-3 py-2 text-sm outline-none transition focus:border-brand focus:ring-4 focus:ring-brand/10; }
+.grad-text { @apply bg-gradient-to-r from-brand to-coral bg-clip-text text-transparent; }
+@keyframes shimmer { 0% { background-position: -400px 0; } 100% { background-position: 400px 0; } }
+.shimmer { background: linear-gradient(90deg, #f1f0f6 0%, #e7e5f0 50%, #f1f0f6 100%); background-size: 800px 100%; animation: shimmer 1.6s linear infinite; }

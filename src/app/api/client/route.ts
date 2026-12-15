@@ -7,7 +7,22 @@ export async function GET() {
   try {
     const client = await getClient();
     const { data: plans } = await db().from("plans").select("id, brief, status, est_cost, created_at, parent_id").eq("client_id", client.id).order("created_at", { ascending: false }).limit(10);
-    return ok({ client, plans });
+    const ids = (plans ?? []).map((p) => p.id);
+    const [{ data: thumbs }, { data: ads }, { data: events }] = ids.length ? await Promise.all([
+      db().from("scenes").select("plan_id, keyframe_url, key").in("plan_id", ids).eq("role", "hook").not("keyframe_url", "is", null),
+      db().from("ads").select("plan_id, status, approved").in("plan_id", ids),
+      db().from("events").select("plan_id, cost").in("plan_id", ids),
+    ]) : [{ data: [] }, { data: [] }, { data: [] }];
+    const enriched = (plans ?? []).map((p) => ({
+      ...p,
+      thumbs: (thumbs ?? []).filter((t) => t.plan_id === p.id && t.key.endsWith(":15")).map((t) => t.keyframe_url).slice(0, 3),
+      ads_total: (ads ?? []).filter((a) => a.plan_id === p.id).length,
+      ads_ready: (ads ?? []).filter((a) => a.plan_id === p.id && a.status === "ready").length,
+      approved: (ads ?? []).filter((a) => a.plan_id === p.id && a.approved).length,
+      spent: (events ?? []).filter((e) => e.plan_id === p.id).reduce((x, e) => x + Number(e.cost ?? 0), 0),
+    }));
+    const cover = enriched.find((p) => p.thumbs.length)?.thumbs[0] ?? null;
+    return ok({ client, plans: enriched, cover });
   } catch (e) { return fail(e); }
 }
 

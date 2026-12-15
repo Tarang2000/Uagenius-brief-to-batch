@@ -3,6 +3,8 @@ import { use, useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { HOOK_TEMPLATES } from "@/lib/templates";
+import AgentSteps from "@/components/AgentSteps";
+import { ArrowLeft, Check, CheckCircle2, ChevronRight, Clapperboard, Coins, Download, FileText, Flag, LineChart, Loader2, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, Timer, Wand2, Wand, X, AlertTriangle, Info, BookMarked, Upload } from "lucide-react";
 import type { Plan } from "@/lib/agent";
 
 type Scene = { id: string; key: string; role: string; concept_id: string; hook_id: string | null; format: string; idx: number; duration: number; visual: string; motion: string; model: string; keyframe_url: string | null; clip_url: string | null; status: string; attempts: number; checks: { step: string; pass?: boolean; issues?: string[] }[]; cost: number; error: string | null; started_at: string | null; finished_at: string | null };
@@ -18,7 +20,9 @@ const SCENE_CONC = 4, RENDER_CONC = 2;
 const post = (url: string, body?: unknown) => fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body ?? {}) }).then((r) => r.json());
 const tmplName = (id: string) => HOOK_TEMPLATES.find((t) => t.id === id)?.name ?? id;
 const fmtLabel = (f: string) => (f === "15" ? "15s · 9:16" : "30s · 16:9");
-const secs = (ms: number) => `${(ms / 1000).toFixed(0)}s`;
+const secs = (ms: number) => (ms >= 90000 ? `${(ms / 60000).toFixed(1)} min` : `${(ms / 1000).toFixed(0)}s`);
+const CONCEPT_TINT = ["from-[#ffe1d4] to-[#fff4e0]", "from-[#d3f3e8] to-[#f0fbf7]", "from-[#e6e0ff] to-[#f6f3ff]", "from-[#ffe9b8] to-[#fff8e6]"];
+const ANGLE_COLOR: Record<string, string> = { pain: "bg-rose-soft text-rose", gain: "bg-mint-soft text-mint", proof: "bg-brand-soft text-brand", urgency: "bg-amber-soft text-amber", curiosity: "bg-coral-soft text-coral" };
 
 export default function PlanPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -77,145 +81,257 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
     return d;
   }
 
-  if (!s) return <p className="text-stone-500">{err || "Loading…"}</p>;
+  if (!s) return <div className="space-y-4">{err ? <p className="rounded-xl bg-rose-soft p-4 text-sm text-rose">{err}</p> : <><div className="shimmer h-10 w-72 rounded-xl" /><div className="shimmer h-40 rounded-2xl" /><div className="shimmer h-64 rounded-2xl" /></>}</div>;
   const p = s.plan.plan;
-  if (!p) return <p className="text-stone-500">Plan is still being written… <button className="btn-ghost" onClick={load}>Refresh</button></p>;
+  if (!p) return <AgentSteps />;
   const approved = s.plan.status === "approved";
   const doneScenes = s.scenes.filter((x) => x.status === "done" || x.status === "fallback").length;
   const readyAds = s.ads.filter((a) => a.status === "ready");
+  const allReady = approved && s.ads.length > 0 && readyAds.length === s.ads.length;
+  const reviewed = s.ads.filter((a) => a.approved !== null).length;
   const firstAdMs = (() => {
     const r = s.events.find((e) => e.kind === "render");
     const c = s.events.find((e) => e.kind === "checkpoint1");
     return r && c ? new Date(r.created_at).getTime() - new Date(c.created_at).getTime() : null;
   })();
-  const batchMs = readyAds.length === s.ads.length && s.ads.length && s.plan.approved_at ? Math.max(...s.events.filter((e) => e.kind === "render").map((e) => new Date(e.created_at).getTime())) - new Date(s.plan.approved_at).getTime() : null;
+  const batchMs = allReady && s.plan.approved_at ? Math.max(...s.events.filter((e) => e.kind === "render").map((e) => new Date(e.created_at).getTime())) - new Date(s.plan.approved_at).getTime() : null;
+  const stage = !approved ? 1 : !allReady ? 2 : reviewed < s.ads.length ? 3 : 4;
+  const progress = approved ? Math.round(((doneScenes / Math.max(s.scenes.length, 1)) * 0.7 + (readyAds.length / Math.max(s.ads.length, 1)) * 0.3) * 100) : 0;
+  const qaScores = readyAds.map((a) => a.qa?.score).filter((x): x is number => typeof x === "number");
 
   return (
     <div className="space-y-6">
-      <div className="flex items-start justify-between gap-4">
+      {busy === "revise" && <AgentSteps title="Revising the plan" sub="Applying your change and re-running the reviewer." />}
+      <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <Link href="/" className="text-sm text-stone-500 hover:underline">← {s.plan.clients.name}</Link>
-          <h1 className="text-2xl font-semibold tracking-tight">{p.inferred.game}: test batch{s.plan.parent_id ? " (next round)" : ""}</h1>
-          <p className="text-sm text-stone-600">{p.inferred.genre} · {p.inferred.audience} · {p.inferred.geo} · {p.inferred.networks.join(", ")}</p>
+          <Link href="/" className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><ArrowLeft className="h-4 w-4" /> {s.plan.clients.name}</Link>
+          <h1 className="mt-1 font-display text-3xl font-extrabold tracking-tight">{p.inferred.game} <span className="grad-text">test batch</span>{s.plan.parent_id ? <span className="ml-2 align-middle text-sm font-semibold text-muted">round 2</span> : null}</h1>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[p.inferred.genre, p.inferred.audience, p.inferred.geo, ...p.inferred.networks].filter(Boolean).map((t) => <span key={t} className="pill bg-white ring-1 ring-line">{t}</span>)}
+          </div>
         </div>
-        <CostBox s={s} firstAdMs={firstAdMs} batchMs={batchMs} />
+        <Stepper stage={stage} />
       </div>
-      {err && <p className="rounded-lg bg-red-50 p-3 text-sm text-red-700">{err}</p>}
+      {err && <p className="flex items-center gap-2 rounded-xl bg-rose-soft p-3 text-sm text-rose"><AlertTriangle className="h-4 w-4" /> {err}</p>}
+
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <Stat icon={Clapperboard} label="Ads ready" value={approved ? `${readyAds.length}/${s.ads.length}` : "–"} sub={approved ? `${doneScenes}/${s.scenes.length} clips` : "after approval"} tint="brand" />
+        <Stat icon={Coins} label={approved ? "Spent" : "Estimate"} value={`$${(approved ? s.spent : s.est?.total ?? 0).toFixed(2)}`} sub={readyAds.length ? `$${(s.spent / readyAds.length).toFixed(2)} per ad` : `$${s.est?.perAd.toFixed(2)} per ad est.`} tint="coral" />
+        <Stat icon={Timer} label="First ad" value={firstAdMs ? secs(firstAdMs) : "–"} sub={batchMs ? `full batch ${secs(batchMs)}` : "after approval"} tint="mint" />
+        <Stat icon={CheckCircle2} label="Avg QA score" value={qaScores.length ? (qaScores.reduce((a, b) => a + b, 0) / qaScores.length).toFixed(1) : "–"} sub={`${readyAds.filter((a) => a.qa?.flags?.length).length} flagged for review`} tint="amber" />
+      </div>
 
       {!approved && (
-        <div className="card space-y-4 border-orange-300">
-          <div className="flex items-center justify-between">
-            <div><div className="label">Checkpoint 1 of 2</div><div className="font-medium">Approve the plan and budget</div></div>
-            <div className="text-right text-sm">Estimated <b>${s.est?.total.toFixed(2)}</b> for {s.est?.ads} ads (${s.est?.perAd.toFixed(2)}/ad)</div>
-          </div>
-          {p.question && <p className="rounded bg-amber-50 p-2 text-sm">Agent question: {p.question}</p>}
-          <div className="grid gap-4 md:grid-cols-2 text-sm">
-            <div>
-              <div className="label mb-1">Assumptions the agent made</div>
-              <ul className="list-disc pl-5 text-stone-700">{p.inferred.assumptions.map((a, i) => <li key={i}>{a}</li>)}</ul>
+        <section className="rounded-3xl bg-gradient-to-r from-brand to-coral p-[1.5px] shadow-xl shadow-brand/10">
+          <div className="rounded-[22px] bg-white p-6">
+            <div className="flex flex-wrap items-start justify-between gap-4">
+              <div>
+                <div className="label text-brand">Checkpoint 1 of 2</div>
+                <h2 className="font-display text-xl font-bold">Approve the plan and budget</h2>
+                <p className="text-sm text-muted">The agent planned {p.concepts.length} concepts and {p.hooks.length} hooks. Approving renders {s.est?.ads} ads.</p>
+              </div>
+              <div className="rounded-2xl bg-canvas px-4 py-3 text-right">
+                <div className="label">Estimated</div>
+                <div className="font-display text-2xl font-bold">${s.est?.total.toFixed(2)}</div>
+                <div className="text-xs text-muted">${s.est?.perAd.toFixed(2)} per ad · cap ${cap}</div>
+              </div>
             </div>
-            <div>
-              <div className="label mb-1">Reviewer (Haiku) · {s.plan.critic?.score}/10{s.plan.critic?.revised ? " · auto-revised once" : ""}</div>
-              <p className="text-stone-700">{s.plan.critic?.summary}</p>
-              <ul className="mt-1 space-y-1">{(s.plan.critic?.issues ?? []).map((i, k) => <li key={k} className="text-xs"><span className="pill">{i.target}</span> {i.issue} <span className="text-stone-500">→ {i.fix}</span></li>)}</ul>
-              <ul className="mt-2 space-y-0.5">{(s.plan.critic?.checks ?? []).map((c, k) => <li key={k} className={`text-xs ${c.level === "block" ? "text-red-600" : c.level === "warn" ? "text-amber-700" : "text-stone-500"}`}>code check · {c.level}: {c.msg}</li>)}</ul>
+            {p.question && <p className="mt-4 flex gap-2 rounded-xl bg-amber-soft p-3 text-sm"><Info className="h-4 w-4 shrink-0 text-amber" /> {p.question}</p>}
+            <div className="mt-5 grid gap-4 md:grid-cols-2">
+              <div className="rounded-2xl border border-line p-4">
+                <div className="label">Assumptions the agent made</div>
+                <ul className="mt-2 space-y-1.5 text-sm">{p.inferred.assumptions.map((a, i) => <li key={i} className="flex gap-2"><ChevronRight className="mt-0.5 h-4 w-4 shrink-0 text-brand" />{a}</li>)}</ul>
+              </div>
+              <div className="rounded-2xl border border-line p-4">
+                <div className="flex items-center justify-between"><div className="label">Reviewer · Claude Haiku</div><ScoreBadge score={s.plan.critic?.score} /></div>
+                <p className="mt-2 text-sm">{s.plan.critic?.summary}{s.plan.critic?.revised ? " (fixed must-fix issues automatically)" : ""}</p>
+                <details className="mt-2 text-xs">
+                  <summary className="cursor-pointer font-medium text-brand">{(s.plan.critic?.issues ?? []).length} notes · {(s.plan.critic?.checks ?? []).length} code checks</summary>
+                  <ul className="mt-2 space-y-1.5">{(s.plan.critic?.issues ?? []).map((i, k) => <li key={k}><span className="pill mr-1">{i.target}</span>{i.issue} <span className="text-muted">→ {i.fix}</span></li>)}</ul>
+                  <ul className="mt-2 space-y-1">{(s.plan.critic?.checks ?? []).map((c, k) => <li key={k} className={c.level === "block" ? "text-rose" : c.level === "warn" ? "text-amber" : "text-muted"}>{c.level}: {c.msg}</li>)}</ul>
+                </details>
+              </div>
+            </div>
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <div className="relative min-w-64 flex-1">
+                <Wand className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
+                <input className="input pl-9" placeholder="Ask for a change, e.g. make h3 a pick-one hook" value={note} onChange={(e) => setNote(e.target.value)} />
+              </div>
+              <button className="btn-ghost" disabled={!note || !!busy} onClick={() => act("revise", () => post(`/api/plan/${id}/revise`, { note })).then(() => setNote(""))}><RefreshCw className="h-4 w-4" /> Revise</button>
+              <label className="flex items-center gap-1 text-sm text-muted">Cap $<input type="number" className="input w-20 py-1.5" value={cap} onChange={(e) => setCap(Number(e.target.value))} /></label>
+              <button className="btn-brand" disabled={!!busy} onClick={() => act("approve", () => post(`/api/plan/${id}/approve`, { budget_cap: cap }))}>{busy === "approve" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Approve and render</button>
             </div>
           </div>
-          <div className="flex flex-wrap items-end gap-3">
-            <div className="flex-1 min-w-64">
-              <div className="label mb-1">Ask for a change (optional)</div>
-              <input className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm" placeholder="e.g. make h3 a pick-one hook, less text in c2" value={note} onChange={(e) => setNote(e.target.value)} />
-            </div>
-            <button className="btn-ghost" disabled={!note || !!busy} onClick={() => act("revise", () => post(`/api/plan/${id}/revise`, { note })).then(() => setNote(""))}>{busy === "revise" ? "Revising…" : "Revise plan"}</button>
-            <label className="text-sm">Budget cap $<input type="number" className="w-16 rounded border border-stone-300 px-1 py-1" value={cap} onChange={(e) => setCap(Number(e.target.value))} /></label>
-            <button className="btn" disabled={!!busy} onClick={() => act("approve", () => post(`/api/plan/${id}/approve`, { budget_cap: cap }))}>{busy === "approve" ? "Starting…" : "Approve and render"}</button>
-          </div>
-        </div>
+        </section>
       )}
 
-      <PlanView p={p} />
+      <PlanView p={p} scenes={s.scenes} />
 
       {approved && (
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div>
-              <div className="label">Batch</div>
-              <div className="text-sm text-stone-600">{doneScenes}/{s.scenes.length} clips · {readyAds.length}/{s.ads.length} ads ready</div>
+        <section className="space-y-5">
+          <div className="card">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                {allReady ? <CheckCircle2 className="h-6 w-6 text-mint" /> : <Loader2 className="h-6 w-6 animate-spin text-brand" />}
+                <div>
+                  <div className="font-display font-bold">{allReady ? "Batch complete" : "Rendering your batch"}</div>
+                  <div className="text-sm text-muted">{allReady ? `${s.ads.length} ads ready · review the flagged ones first` : `${doneScenes} of ${s.scenes.length} clips · ${readyAds.length} of ${s.ads.length} ads assembled`}</div>
+                </div>
+              </div>
+              <div className="flex items-center gap-2">
+                <label className="flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" className="accent-brand" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto-run</label>
+                <a className="btn-ghost" href={`/api/plan/${id}/manifest`}><Download className="h-4 w-4" /> Manifest</a>
+              </div>
             </div>
-            <div className="flex gap-2 items-center">
-              <label className="text-sm flex items-center gap-1"><input type="checkbox" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> auto-run</label>
-              <a className="btn-ghost" href={`/api/plan/${id}/manifest`}>Export manifest (CSV)</a>
-            </div>
+            <div className="mt-4 h-2 overflow-hidden rounded-full bg-canvas"><div className="h-full rounded-full bg-gradient-to-r from-brand to-coral transition-all duration-700" style={{ width: `${progress}%` }} /></div>
+            <SceneStrip scenes={s.scenes} />
           </div>
-          <SceneStrip scenes={s.scenes} />
-          <div className="label pt-2">Checkpoint 2 of 2 · review by exception (flagged ads first)</div>
-          <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-            {[...s.ads].sort((a, b) => (b.qa?.flags?.length ?? 0) - (a.qa?.flags?.length ?? 0)).map((a) => (
-              <AdCard key={a.id} ad={a} p={p} scenes={s.scenes} planId={id} reload={load} />
-            ))}
-          </div>
+
+          <Review s={s} p={p} planId={id} reload={load} />
           <Loop planId={id} p={p} ads={s.ads} results={s.results} onNext={(nid) => router.push(`/plan/${nid}`)} />
-        </div>
+          <CostBox s={s} />
+        </section>
       )}
     </div>
   );
 }
 
-function CostBox({ s, firstAdMs, batchMs }: { s: State; firstAdMs: number | null; batchMs: number | null }) {
-  const ready = s.ads.filter((a) => a.status === "ready").length;
+function Stepper({ stage }: { stage: number }) {
+  const steps = [{ t: "Brief", i: FileText }, { t: "Plan", i: Wand2 }, { t: "Render", i: Clapperboard }, { t: "Review", i: CheckCircle2 }, { t: "Learn", i: LineChart }];
   return (
-    <div className="card min-w-72 text-sm space-y-1">
-      <div className="label">Cost and latency (measured)</div>
-      <div className="flex justify-between"><span>Spent so far</span><b>${s.spent.toFixed(2)}</b></div>
-      {ready > 0 && <div className="flex justify-between"><span>Per finished ad</span><b>${(s.spent / ready).toFixed(2)}</b></div>}
-      {firstAdMs && <div className="flex justify-between"><span>Approve → first ad</span><b>{secs(firstAdMs)}</b></div>}
-      {batchMs && <div className="flex justify-between"><span>Approve → full batch</span><b>{secs(batchMs)}</b></div>}
-      <details className="text-xs text-stone-600 pt-1"><summary className="cursor-pointer">By step</summary>
-        {Object.entries(s.byKind).map(([k, v]) => <div key={k} className="flex justify-between"><span>{k} ×{v.n}</span><span>${v.cost.toFixed(3)} · {secs(v.ms / Math.max(v.n, 1))} avg</span></div>)}
-      </details>
+    <ol className="flex items-center gap-1 rounded-2xl bg-white p-1.5 ring-1 ring-line">
+      {steps.map(({ t, i: Icon }, k) => {
+        const done = k < stage, active = k === stage;
+        return (
+          <li key={t} className={`flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold ${active ? "bg-ink text-white" : done ? "text-mint" : "text-muted"}`}>
+            {done ? <Check className="h-3.5 w-3.5" strokeWidth={3} /> : <Icon className="h-3.5 w-3.5" />} {t}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function Stat({ icon: Icon, label, value, sub, tint }: { icon: typeof Coins; label: string; value: string; sub: string; tint: "brand" | "coral" | "mint" | "amber" }) {
+  const t = { brand: "bg-brand-soft text-brand", coral: "bg-coral-soft text-coral", mint: "bg-mint-soft text-mint", amber: "bg-amber-soft text-amber" }[tint];
+  return (
+    <div className="card flex items-center gap-4 p-4">
+      <div className={`grid h-11 w-11 place-items-center rounded-xl ${t}`}><Icon className="h-5 w-5" /></div>
+      <div><div className="label">{label}</div><div className="font-display text-2xl font-bold leading-tight">{value}</div><div className="text-xs text-muted">{sub}</div></div>
     </div>
   );
 }
 
-function PlanView({ p }: { p: Plan }) {
+function ScoreBadge({ score }: { score: number | null | undefined }) {
+  if (score == null) return null;
+  const c = score >= 8 ? "bg-mint-soft text-mint" : score >= 6 ? "bg-amber-soft text-amber" : "bg-rose-soft text-rose";
+  return <span className={`rounded-full px-2 py-0.5 text-xs font-bold ${c}`}>{score}/10</span>;
+}
+
+function CostBox({ s }: { s: State }) {
+  const nice: Record<string, string> = { plan: "Plan (Opus)", critic: "Plan review (Haiku)", keyframe: "Keyframes (Nano Banana)", clip: "Video clips (Veo)", voice: "Voiceover (ElevenLabs)", render: "Assembly (FFmpeg)", qa: "Final QA (Haiku)", "more-hooks": "More hooks (Opus)", scene: "Scene rewrite (Haiku)", revise: "Plan revision (Opus)" };
+  const rows = Object.entries(s.byKind).filter(([k]) => nice[k]);
+  const max = Math.max(...rows.map(([, v]) => v.cost), 0.0001);
   return (
-    <div className="grid gap-4 md:grid-cols-3">
-      {p.concepts.map((c) => (
-        <div key={c.id} className="card space-y-2 text-sm">
-          <div className="flex items-center gap-2"><span className="pill">{c.id}</span><span className="font-medium">{c.name}</span></div>
-          <p className="text-stone-600">{c.insight}</p>
-          <p className="text-xs text-stone-500">Tests: {c.hypothesis}</p>
-          <div className="space-y-2 pt-1">
-            {p.hooks.filter((h) => h.concept_id === c.id).map((h) => (
-              <div key={h.id} className="rounded-lg bg-stone-50 p-2">
-                <div className="flex flex-wrap gap-1 items-center"><span className="pill">{h.id}</span><span className="pill bg-orange-100">{tmplName(h.template)}</span><span className="pill bg-teal-100">{h.angle}</span></div>
-                <div className="font-medium mt-1">“{h.line}”</div>
-                <div className="text-xs text-stone-500">{h.visual}</div>
-              </div>
-            ))}
+    <div className="card">
+      <div className="flex items-center justify-between"><h3 className="font-display font-bold">Cost and latency, measured</h3><span className="text-sm text-muted">Total <b className="text-ink">${s.spent.toFixed(2)}</b></span></div>
+      <div className="mt-4 space-y-2.5">
+        {rows.map(([k, v]) => (
+          <div key={k} className="grid grid-cols-[180px_1fr_150px] items-center gap-3 text-sm">
+            <span>{nice[k]} <span className="text-muted">×{v.n}</span></span>
+            <div className="h-2 rounded-full bg-canvas"><div className="h-full rounded-full bg-gradient-to-r from-brand to-coral" style={{ width: `${Math.max(2, (v.cost / max) * 100)}%` }} /></div>
+            <span className="text-right text-xs text-muted">${v.cost.toFixed(3)} · {secs(v.ms / Math.max(v.n, 1))} avg</span>
           </div>
-          <details className="text-xs text-stone-600"><summary className="cursor-pointer">Body + voiceover</summary>
-            <p className="mt-1"><b>15s:</b> {c.body15[0]?.visual}</p><p className="italic">VO: {c.vo15}</p>
-            <p className="mt-1"><b>30s:</b> {c.body30.map((b) => b.visual).join(" / ")}</p><p className="italic">VO: {c.vo30}</p>
-          </details>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
+  );
+}
+
+function PlanView({ p, scenes }: { p: Plan; scenes: Scene[] }) {
+  return (
+    <section className="space-y-3">
+      <div className="flex items-end justify-between"><h2 className="font-display text-xl font-bold">The plan</h2><span className="text-sm text-muted">{p.concepts.length} concepts · {p.hooks.length} hooks · {new Set(p.hooks.map((h) => h.template)).size} hook types</span></div>
+      <div className="grid gap-4 lg:grid-cols-3">
+        {p.concepts.map((c, ci) => (
+          <div key={c.id} className="card overflow-hidden p-0">
+            <div className={`bg-gradient-to-br ${CONCEPT_TINT[ci % 4]} px-5 py-4`}>
+              <div className="flex items-center gap-2"><span className="rounded-md bg-white/80 px-1.5 py-0.5 text-[11px] font-bold">{c.id.toUpperCase()}</span><span className="font-display font-bold">{c.name}</span></div>
+              <p className="mt-1.5 text-sm text-ink/75">{c.insight}</p>
+            </div>
+            <div className="space-y-2 p-4">
+              {p.hooks.filter((h) => h.concept_id === c.id).map((h) => {
+                const kf = scenes.find((x) => x.key === `hook:${h.id}:15`)?.keyframe_url;
+                return (
+                  <div key={h.id} className="flex gap-3 rounded-xl border border-line p-2.5">
+                    <div className="h-16 w-10 shrink-0 overflow-hidden rounded-lg bg-gradient-to-b from-brand-soft to-coral-soft">{kf && <img src={kf} alt="" className="h-full w-full object-cover" />}</div>
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1"><span className="text-[11px] font-bold text-muted">{h.id.toUpperCase()}</span><span className="pill">{tmplName(h.template)}</span><span className={`pill ${ANGLE_COLOR[h.angle] ?? ""}`}>{h.angle}</span></div>
+                      <div className="mt-1 text-sm font-semibold leading-snug">“{h.line}”</div>
+                    </div>
+                  </div>
+                );
+              })}
+              <details className="pt-1 text-xs text-muted">
+                <summary className="cursor-pointer font-medium text-ink/70">Hypothesis, body and voiceover</summary>
+                <p className="mt-2"><b className="text-ink">Tests:</b> {c.hypothesis}</p>
+                <p className="mt-2"><b className="text-ink">15s body:</b> {c.body15[0]?.visual}</p>
+                <p className="italic">“{c.vo15}”</p>
+                <p className="mt-2"><b className="text-ink">30s body:</b> {c.body30.map((b) => b.visual).join(" / ")}</p>
+                <p className="italic">“{c.vo30}”</p>
+              </details>
+            </div>
+          </div>
+        ))}
+      </div>
+    </section>
   );
 }
 
 function SceneStrip({ scenes }: { scenes: Scene[] }) {
-  const color: Record<string, string> = { pending: "bg-stone-200", generating: "bg-amber-300 animate-pulse", done: "bg-emerald-400", fallback: "bg-sky-300", failed: "bg-red-400" };
+  const ring: Record<string, string> = { pending: "ring-line opacity-50", generating: "ring-amber", done: "ring-mint", fallback: "ring-sky-400", failed: "ring-rose" };
   return (
-    <div className="card">
-      <div className="flex flex-wrap gap-1.5">
+    <div className="mt-4">
+      <div className="flex gap-2 overflow-x-auto pb-1">
         {scenes.map((sc) => (
-          <div key={sc.id} title={`${sc.key} · ${sc.model} · ${sc.status}${sc.error ? ` · ${sc.error}` : ""}`} className="flex items-center gap-1 text-[10px] text-stone-600">
-            <span className={`h-3 w-3 rounded-sm ${color[sc.status] ?? "bg-stone-200"}`} />{sc.key.replace(/^(hook|body):/, "")}
+          <div key={sc.id} title={`${sc.key} · ${sc.model} · ${sc.status}${sc.error ? ` · ${sc.error}` : ""}`} className="shrink-0 text-center">
+            <div className={`relative overflow-hidden rounded-lg ring-2 ${ring[sc.status] ?? "ring-line"} ${sc.format === "15" ? "h-16 w-9" : "h-12 w-20 mt-4"}`}>
+              {sc.keyframe_url ? <img src={sc.keyframe_url} alt="" className="h-full w-full object-cover" /> : <div className="shimmer h-full w-full" />}
+              {sc.status === "generating" && <div className="absolute inset-0 grid place-items-center bg-ink/30"><Loader2 className="h-3.5 w-3.5 animate-spin text-white" /></div>}
+            </div>
+            <div className="mt-1 text-[9px] text-muted">{sc.key.replace(/^(hook|body):/, "").replace(/:/g, "·")}</div>
           </div>
         ))}
       </div>
-      <div className="mt-2 text-[11px] text-stone-500">grey queued · amber rendering · green done · blue fallback (pan on keyframe after video models failed) · red failed</div>
+      <div className="mt-2 flex flex-wrap gap-3 text-[11px] text-muted">
+        <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-line" /> queued</span>
+        <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-amber" /> generating</span>
+        <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-mint" /> done</span>
+        <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-sky-400" /> fallback pan</span>
+        <span className="flex items-center gap-1"><i className="h-2 w-2 rounded-full bg-rose" /> failed</span>
+      </div>
+    </div>
+  );
+}
+
+function Review({ s, p, planId, reload }: { s: State; p: Plan; planId: string; reload: () => Promise<unknown> }) {
+  const [tab, setTab] = useState<"flagged" | "all" | "approved" | "15" | "30">("all");
+  const flagged = s.ads.filter((a) => (a.qa?.flags?.length ?? 0) > 0 && a.approved === null);
+  const list = s.ads.filter((a) => tab === "all" ? true : tab === "flagged" ? flagged.includes(a) : tab === "approved" ? a.approved : a.format === tab)
+    .sort((a, b) => (b.qa?.flags?.length ?? 0) - (a.qa?.flags?.length ?? 0) || a.format.localeCompare(b.format) || a.hook_id.localeCompare(b.hook_id));
+  const tabs: [typeof tab, string, number][] = [["all", "All", s.ads.length], ["flagged", "Needs review", flagged.length], ["approved", "Approved", s.ads.filter((a) => a.approved).length], ["15", "15s · 9:16", s.ads.filter((a) => a.format === "15").length], ["30", "30s · 16:9", s.ads.filter((a) => a.format === "30").length]];
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap items-end justify-between gap-3">
+        <div><div className="label text-brand">Checkpoint 2 of 2</div><h2 className="font-display text-xl font-bold">Review by exception</h2></div>
+        <div className="flex gap-1 rounded-xl bg-white p-1 ring-1 ring-line">
+          {tabs.map(([k, l, n]) => <button key={k} onClick={() => setTab(k)} className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition ${tab === k ? "bg-ink text-white" : "text-muted hover:text-ink"}`}>{l} <span className="opacity-60">{n}</span></button>)}
+        </div>
+      </div>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {list.map((a) => <AdCard key={a.id} ad={a} p={p} scenes={s.scenes} planId={planId} reload={reload} />)}
+      </div>
+      {list.length === 0 && <div className="card text-center text-sm text-muted">Nothing here.</div>}
     </div>
   );
 }
@@ -229,64 +345,76 @@ function AdCard({ ad, p, scenes, planId, reload }: { ad: Ad; p: Plan; scenes: Sc
   const [busy, setBusy] = useState("");
   const flags = ad.qa?.flags ?? [];
   const mine = ad.scene_keys.map((k) => scenes.find((x) => x.key === k)).filter(Boolean) as Scene[];
+  const vertical = ad.format === "15";
+  const poster = mine[0]?.keyframe_url ?? undefined;
 
   async function changeScene() {
     const sc = scenes.find((x) => x.key === sceneKey)!;
-    setBusy("scene");
-    await post(`/api/scene/${sc.id}/run`, { instruction: instr });
-    setInstr(""); setEdit(false); setBusy(""); reload();
+    setBusy("scene"); await post(`/api/scene/${sc.id}/run`, { instruction: instr }); setInstr(""); setEdit(false); setBusy(""); reload();
   }
-  async function review(approved: boolean) {
-    setBusy("review"); await post(`/api/ad/${ad.id}/review`, { approved, note }); setBusy(""); reload();
-  }
-  async function more() {
-    setBusy("more"); await post(`/api/plan/${planId}/more-hooks`, { hook_id: ad.hook_id, n: 2 }); setBusy(""); reload();
-  }
+  async function review(approved: boolean) { setBusy("review"); await post(`/api/ad/${ad.id}/review`, { approved, note }); setBusy(""); reload(); }
+  async function more() { setBusy("more"); await post(`/api/plan/${planId}/more-hooks`, { hook_id: ad.hook_id, n: 2 }); setBusy(""); reload(); }
 
   return (
-    <div className={`card space-y-2 ${flags.length ? "border-amber-300" : ""} ${ad.approved === true ? "border-emerald-400" : ad.approved === false ? "opacity-60" : ""}`}>
-      <div className="flex items-center justify-between text-sm">
-        <div className="flex gap-1 items-center"><span className="pill">{ad.hook_id}</span><span className="text-stone-500">{fmtLabel(ad.format)}</span></div>
-        <span className="text-xs text-stone-500">{ad.status}{ad.version > 1 ? ` · v${ad.version}` : ""}</span>
+    <div className={`card flex flex-col p-0 transition ${ad.approved === true ? "ring-2 ring-mint" : ad.approved === false ? "opacity-60" : flags.length ? "ring-2 ring-amber/60" : ""}`}>
+      <div className={`relative grid place-items-center rounded-t-2xl bg-gradient-to-br from-[#1d1a2e] to-[#2d2745] ${vertical ? "px-10 py-5" : "px-4 py-6"}`}>
+        <div className={`overflow-hidden bg-black shadow-2xl ${vertical ? "aspect-[9/16] w-full max-w-[200px] rounded-[1.6rem] ring-[5px] ring-black" : "aspect-video w-full rounded-xl ring-4 ring-black"}`}>
+          {ad.render_url && ad.status === "ready" ? (
+            <video key={ad.render_url} src={ad.render_url} poster={poster} controls playsInline preload="none" className="h-full w-full object-cover" />
+          ) : (
+            <div className="relative grid h-full w-full place-items-center">
+              {poster && <img src={poster} alt="" className="absolute inset-0 h-full w-full object-cover opacity-40" />}
+              <div className="relative flex flex-col items-center gap-2 text-center text-xs text-white/80">
+                {ad.status === "failed" ? <AlertTriangle className="h-5 w-5 text-rose" /> : <Loader2 className="h-5 w-5 animate-spin" />}
+                {ad.status === "rendering" ? "Assembling…" : ad.status === "failed" ? "Render failed" : `Waiting for ${mine.filter((x) => x.status !== "done" && x.status !== "fallback").length} clip(s)`}
+              </div>
+            </div>
+          )}
+        </div>
+        <div className="absolute left-3 top-3 flex gap-1">
+          <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur">{ad.hook_id.toUpperCase()}</span>
+          <span className="rounded-md bg-white/15 px-1.5 py-0.5 text-[10px] font-semibold text-white backdrop-blur">{fmtLabel(ad.format)}</span>
+          {ad.version > 1 && <span className="rounded-md bg-coral px-1.5 py-0.5 text-[10px] font-bold text-white">v{ad.version}</span>}
+        </div>
+        <div className="absolute right-3 top-3">{ad.approved === true ? <span className="rounded-md bg-mint px-1.5 py-0.5 text-[10px] font-bold text-white">Approved</span> : flags.length ? <span className="flex items-center gap-1 rounded-md bg-amber px-1.5 py-0.5 text-[10px] font-bold text-white"><Flag className="h-3 w-3" />{flags.length}</span> : null}</div>
       </div>
-      {ad.render_url && ad.status === "ready" ? (
-        <video src={ad.render_url} controls playsInline className={`w-full rounded-lg bg-black ${ad.format === "15" ? "aspect-[9/16] max-h-96 object-contain" : "aspect-video"}`} />
-      ) : (
-        <div className={`flex items-center justify-center rounded-lg bg-stone-100 text-xs text-stone-500 ${ad.format === "15" ? "aspect-[9/16] max-h-96" : "aspect-video"}`}>
-          {ad.status === "rendering" ? "Assembling…" : ad.status === "failed" ? `Failed: ${ad.note}` : `Waiting for ${mine.filter((x) => x.status !== "done" && x.status !== "fallback").length} clip(s)`}
+      <div className="flex flex-1 flex-col p-4">
+        <div className="flex items-start justify-between gap-2">
+          <div className="text-sm font-semibold leading-snug">“{h?.line}”</div>
+          <ScoreBadge score={ad.qa?.score} />
         </div>
-      )}
-      <div className="text-sm font-medium">“{h?.line}”</div>
-      <div className="flex flex-wrap gap-1"><span className="pill bg-orange-100">{tmplName(h?.template ?? "")}</span><span className="pill bg-teal-100">{h?.angle}</span>{ad.qa?.score != null && <span className="pill">QA {ad.qa.score}/10</span>}<span className="pill">${Number(ad.cost).toFixed(2)} render</span></div>
-      {flags.length > 0 && <ul className="text-xs text-amber-800 list-disc pl-4">{flags.map((f, i) => <li key={i}>{f}</li>)}</ul>}
-      {(ad.qa?.notes ?? []).map((n, i) => <p key={i} className="text-xs text-stone-500">{n}</p>)}
-      {ad.status === "ready" && (
-        <div className="space-y-2 pt-1">
-          <input className="w-full rounded border border-stone-300 px-2 py-1 text-xs" placeholder="Note for brand memory (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
-          <div className="flex flex-wrap gap-1.5">
-            <button className="btn-ghost" disabled={!!busy} onClick={() => review(true)}>Approve</button>
-            <button className="btn-ghost" disabled={!!busy} onClick={() => review(false)}>Reject</button>
-            <button className="btn-ghost" onClick={() => setEdit(!edit)}>Change a scene</button>
-            <button className="btn-ghost" disabled={!!busy} onClick={more}>{busy === "more" ? "Writing…" : "More hooks like this"}</button>
+        <div className="mt-2 flex flex-wrap gap-1"><span className="pill">{tmplName(h?.template ?? "")}</span><span className={`pill ${ANGLE_COLOR[h?.angle ?? ""] ?? ""}`}>{h?.angle}</span><span className="pill">${Number(ad.cost).toFixed(2)} render</span></div>
+        {flags.length > 0 && <ul className="mt-3 space-y-1 rounded-xl bg-amber-soft p-2.5 text-xs text-ink/80">{flags.map((f, i) => <li key={i} className="flex gap-1.5"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-amber" />{f}</li>)}</ul>}
+        {(ad.qa?.notes ?? []).map((n, i) => <p key={i} className="mt-2 text-xs text-muted">{n}</p>)}
+        {ad.status === "ready" && (
+          <div className="mt-auto space-y-2 pt-4">
+            <input className="input py-1.5 text-xs" placeholder="Note for brand memory (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
+            <div className="grid grid-cols-2 gap-1.5">
+              <button className="btn-ghost border-mint/40 text-mint hover:bg-mint-soft" disabled={!!busy} onClick={() => review(true)}><ThumbsUp className="h-4 w-4" /> Approve</button>
+              <button className="btn-ghost border-rose/30 text-rose hover:bg-rose-soft" disabled={!!busy} onClick={() => review(false)}><ThumbsDown className="h-4 w-4" /> Reject</button>
+              <button className="btn-ghost" onClick={() => setEdit(!edit)}><Wand2 className="h-4 w-4" /> Change a scene</button>
+              <button className="btn-ghost" disabled={!!busy} onClick={more}>{busy === "more" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} More like this</button>
+            </div>
           </div>
-        </div>
-      )}
-      {edit && (
-        <div className="rounded-lg bg-stone-50 p-2 space-y-2">
-          <div className="flex gap-1.5 overflow-x-auto">
-            {mine.map((sc) => (
-              <button key={sc.key} onClick={() => setSceneKey(sc.key)} className={`shrink-0 rounded border-2 ${sceneKey === sc.key ? "border-stone-900" : "border-transparent"}`}>
-                {sc.keyframe_url ? <img src={sc.keyframe_url} alt={sc.key} className="h-16 rounded" /> : <div className="h-16 w-10 bg-stone-200" />}
-                <div className="text-[10px]">{sc.role} {sc.duration}s</div>
-              </button>
-            ))}
+        )}
+        {edit && (
+          <div className="mt-3 space-y-2 rounded-2xl bg-canvas p-3">
+            <div className="flex items-center justify-between"><div className="label">Pick a scene</div><button onClick={() => setEdit(false)}><X className="h-4 w-4 text-muted" /></button></div>
+            <div className="flex gap-2 overflow-x-auto">
+              {mine.map((sc) => (
+                <button key={sc.key} onClick={() => setSceneKey(sc.key)} className={`shrink-0 rounded-lg p-0.5 ring-2 transition ${sceneKey === sc.key ? "ring-brand" : "ring-transparent"}`}>
+                  {sc.keyframe_url ? <img src={sc.keyframe_url} alt={sc.key} className={`rounded-md object-cover ${vertical ? "h-20 w-11" : "h-12 w-20"}`} /> : <div className="h-16 w-10 rounded-md bg-line" />}
+                  <div className="mt-0.5 text-[10px] text-muted">{sc.role} {sc.duration}s</div>
+                </button>
+              ))}
+            </div>
+            <p className="text-[11px] text-muted">{scenes.find((x) => x.key === sceneKey)?.visual}</p>
+            <input className="input py-1.5 text-xs" placeholder="e.g. make it sunset, show the croissant up close" value={instr} onChange={(e) => setInstr(e.target.value)} />
+            <p className="text-[11px] text-muted">Regenerates only this scene, then re-renders the ads that use it. Everything else is kept.</p>
+            <button className="btn w-full" disabled={!instr || !!busy} onClick={changeScene}>{busy === "scene" ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />} Regenerate this scene</button>
           </div>
-          <p className="text-[11px] text-stone-500">{scenes.find((x) => x.key === sceneKey)?.visual}</p>
-          <input className="w-full rounded border border-stone-300 px-2 py-1 text-xs" placeholder="e.g. make it sunset, show the croissant up close" value={instr} onChange={(e) => setInstr(e.target.value)} />
-          <p className="text-[11px] text-stone-500">Regenerates only this scene, then re-renders the {/* ads sharing it */}ads that use it. Other scenes are kept.</p>
-          <button className="btn" disabled={!instr || !!busy} onClick={changeScene}>{busy === "scene" ? "Starting…" : "Regenerate this scene"}</button>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 }
@@ -299,38 +427,38 @@ function Loop({ planId, p, ads, results, onNext }: { planId: string; p: Plan; ad
   const approvedHooks = [...new Set(ads.filter((a) => a.approved).map((a) => a.hook_id))];
 
   async function mock() {
-    // Fills the manifest with made-up results so the loop can be demoed. Clearly mock data.
     const text = await fetch(`/api/plan/${planId}/manifest`).then((r) => r.text());
     const lines = text.split("\n");
-    const out = [lines[0], ...lines.slice(1).map((l) => {
+    setCsv([lines[0], ...lines.slice(1).map((l) => {
       const imp = 8000 + Math.round(Math.random() * 12000);
       const installs = Math.round(imp * (0.002 + Math.random() * 0.008));
       const spend = (imp / 1000) * (6 + Math.random() * 4);
       return l.replace(/,"","",""$/, `,"${imp}","${installs}","${spend.toFixed(2)}"`);
-    })];
-    setCsv(out.join("\n"));
+    })].join("\n"));
   }
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      <div className="card space-y-2 text-sm">
-        <div className="label">Save as playbook</div>
-        <p className="text-stone-600 text-xs">Approved hooks: {approvedHooks.length ? approvedHooks.map((h) => `${h} (${tmplName(p.hooks.find((x) => x.id === h)?.template ?? "")})`).join(", ") : "none yet"}</p>
-        <div className="flex gap-2">
-          <input className="flex-1 rounded border border-stone-300 px-2 py-1 text-sm" placeholder="Playbook name" value={pbName} onChange={(e) => setPbName(e.target.value)} />
-          <button className="btn-ghost" disabled={!pbName || !approvedHooks.length} onClick={async () => { await post(`/api/client/playbook`, { plan_id: planId, name: pbName, hook_ids: approvedHooks }); setMsg(`Saved playbook “${pbName}”.`); setPbName(""); }}>Save</button>
+    <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
+      <div className="card">
+        <div className="flex items-center gap-2"><BookMarked className="h-4 w-4 text-brand" /><h3 className="font-display font-bold">Save as playbook</h3></div>
+        <p className="mt-1 text-sm text-muted">Keep the approved hooks as a starting point for this client’s next brief.</p>
+        <div className="mt-3 flex flex-wrap gap-1">{approvedHooks.length ? approvedHooks.map((h) => <span key={h} className="pill bg-mint-soft text-mint">{h.toUpperCase()} · {tmplName(p.hooks.find((x) => x.id === h)?.template ?? "")}</span>) : <span className="text-xs text-muted">Approve ads to add their hooks.</span>}</div>
+        <div className="mt-3 flex gap-2">
+          <input className="input" placeholder="Playbook name, e.g. Cosy merge Q1" value={pbName} onChange={(e) => setPbName(e.target.value)} />
+          <button className="btn" disabled={!pbName || !approvedHooks.length} onClick={async () => { await post(`/api/client/playbook`, { plan_id: planId, name: pbName, hook_ids: approvedHooks }); setMsg(`Saved playbook “${pbName}”.`); setPbName(""); }}>Save</button>
         </div>
       </div>
-      <div className="card space-y-2 text-sm">
-        <div className="flex items-center justify-between"><div className="label">Results → next round</div><span className="pill">mock feedback</span></div>
-        <p className="text-xs text-stone-600">Paste the manifest with impressions, installs and spend filled in. The next plan doubles down on what won.</p>
-        <textarea className="w-full h-24 rounded border border-stone-300 p-2 text-xs font-mono" value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="ad_id,file,format,…,impressions,installs,spend" />
-        <div className="flex flex-wrap gap-2">
-          <button className="btn-ghost" onClick={mock}>Fill with mock results</button>
-          <button className="btn-ghost" disabled={!csv || !!busy} onClick={async () => { setBusy("up"); const d = await post(`/api/plan/${planId}/results`, { csv }); setMsg(d.error ?? `Stored ${d.rows} result rows.`); setBusy(""); }}>Upload results</button>
-          <button className="btn" disabled={!!busy || (!results.length && !msg.startsWith("Stored"))} onClick={async () => { setBusy("next"); const d = await post(`/api/plan/${planId}/next`); setBusy(""); if (d.error) setMsg(d.error); else onNext(d.id); }}>{busy === "next" ? "Planning next round…" : "Plan next round"}</button>
+      <div className="card">
+        <div className="flex items-center justify-between"><div className="flex items-center gap-2"><LineChart className="h-4 w-4 text-coral" /><h3 className="font-display font-bold">Results → next round</h3></div><span className="pill bg-amber-soft text-amber">mock feedback</span></div>
+        <p className="mt-1 text-sm text-muted">Paste the manifest back with impressions, installs and spend. The next plan doubles down on what won.</p>
+        <textarea className="input mt-3 h-20 font-mono text-[11px]" value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="ad_id,file,format,…,impressions,installs,spend" />
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button className="btn-ghost" onClick={mock}><Sparkles className="h-4 w-4" /> Fill with mock results</button>
+          <button className="btn-ghost" disabled={!csv || !!busy} onClick={async () => { setBusy("up"); const d = await post(`/api/plan/${planId}/results`, { csv }); setMsg(d.error ?? `Stored ${d.rows} result rows.`); setBusy(""); }}><Upload className="h-4 w-4" /> Upload results</button>
+          <button className="btn-brand" disabled={!!busy || (!results.length && !msg.startsWith("Stored"))} onClick={async () => { setBusy("next"); const d = await post(`/api/plan/${planId}/next`); setBusy(""); if (d.error) setMsg(d.error); else onNext(d.id); }}>Plan next round <ChevronRight className="h-4 w-4" /></button>
         </div>
-        {msg && <p className="text-xs text-stone-600">{msg}</p>}
+        {msg && <p className="mt-2 text-xs text-muted">{msg}</p>}
       </div>
+      {busy === "next" && <AgentSteps title="Planning round 2" sub="Reading results and doubling down on the winners." />}
     </div>
   );
 }
