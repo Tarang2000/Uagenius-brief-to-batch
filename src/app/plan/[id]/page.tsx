@@ -6,12 +6,14 @@ import { HOOK_TEMPLATES } from "@/lib/templates";
 import AgentSteps from "@/components/AgentSteps";
 import { ArrowLeft, Check, CheckCircle2, ChevronRight, Clapperboard, Coins, Download, FileText, Flag, LineChart, Loader2, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, Timer, Wand2, Wand, X, AlertTriangle, Info, BookMarked, Upload } from "lucide-react";
 import type { Plan } from "@/lib/agent";
+import type { FeedbackItem, Verdict } from "@/lib/learnings";
+import { MessageSquareText, HelpCircle } from "lucide-react";
 
 type Scene = { id: string; key: string; role: string; concept_id: string; hook_id: string | null; format: string; idx: number; duration: number; visual: string; motion: string; model: string; keyframe_url: string | null; clip_url: string | null; status: string; attempts: number; checks: { step: string; pass?: boolean; issues?: string[] }[]; cost: number; error: string | null; started_at: string | null; finished_at: string | null };
 type Ad = { id: string; hook_id: string; concept_id: string; format: string; scene_keys: string[]; status: string; render_url: string | null; qa: { score: number | null; flags: string[]; summary?: string; notes?: string[] } | null; cost: number; render_ms: number | null; approved: boolean | null; note: string | null; version: number };
 type Check = { level: string; msg: string };
 type State = {
-  plan: { id: string; brief: string; status: string; plan: Plan; critic: { score: number; summary: string; issues: { target: string; issue: string; fix: string; must_fix: boolean }[]; checks: Check[]; revised: boolean; demo_source?: string; inputs?: { source: string; genre: string; trends: number; creatives: number; benchmarks: number; winners: number } }; est_cost: number; budget_cap: number; created_at: string; approved_at: string | null; parent_id: string | null; clients: { id: string; name: string; brand: { game: string; cta: string } } };
+  plan: { id: string; brief: string; status: string; plan: Plan; critic: { score: number; summary: string; issues: { target: string; issue: string; fix: string; must_fix: boolean }[]; checks: Check[]; revised: boolean; demo_source?: string; inputs?: { source: string; genre: string; trends: number; creatives: number; benchmarks: number; winners: number } }; est_cost: number; budget_cap: number; created_at: string; approved_at: string | null; parent_id: string | null; clients: { id: string; name: string; brand: { game: string; cta: string }; memory?: { feedback?: FeedbackItem[] } } };
   scenes: Scene[]; ads: Ad[]; events: { kind: string; model: string; cost: number; ms: number; created_at: string }[]; results: unknown[];
   spent: number; byKind: Record<string, { n: number; cost: number; ms: number }>; est: { total: number; perAd: number; video: number; images: number; voice: number; checks: number; ads: number } | null;
 };
@@ -344,14 +346,14 @@ function Review({ s, p, planId, reload }: { s: State; p: Plan; planId: string; r
         </div>
       </div>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-        {list.map((a) => <AdCard key={a.id} ad={a} p={p} scenes={s.scenes} planId={planId} reload={reload} />)}
+        {list.map((a) => <AdCard key={a.id} ad={a} p={p} scenes={s.scenes} planId={planId} reload={reload} fb={(s.plan.clients.memory?.feedback ?? []).filter((f) => f.ad_id === a.id).at(-1)} />)}
       </div>
       {list.length === 0 && <div className="card text-center text-sm text-muted">Nothing here.</div>}
     </div>
   );
 }
 
-function AdCard({ ad, p, scenes, planId, reload }: { ad: Ad; p: Plan; scenes: Scene[]; planId: string; reload: () => Promise<unknown> }) {
+function AdCard({ ad, p, scenes, planId, reload, fb }: { ad: Ad; p: Plan; scenes: Scene[]; planId: string; reload: () => Promise<unknown>; fb?: FeedbackItem }) {
   const h = p.hooks.find((x) => x.id === ad.hook_id);
   const [edit, setEdit] = useState(false);
   const [sceneKey, setSceneKey] = useState(ad.scene_keys[0]);
@@ -417,6 +419,7 @@ function AdCard({ ad, p, scenes, planId, reload }: { ad: Ad; p: Plan; scenes: Sc
             </div>
           </div>
         )}
+        {ad.status === "ready" && ad.approved !== null && <Feedback adId={ad.id} fb={fb} reload={reload} />}
         {edit && (
           <div className="mt-3 space-y-2 rounded-2xl bg-canvas p-3">
             <div className="flex items-center justify-between"><div className="label">Pick a scene</div><button onClick={() => setEdit(false)}><X className="h-4 w-4 text-muted" /></button></div>
@@ -523,5 +526,63 @@ function Handoff({ s, p, planId }: { s: State; p: Plan; planId: string }) {
         </div>
       </div>
     </section>
+  );
+}
+
+const ASPECTS = ["Hook", "Visuals", "Voiceover", "Captions", "Pacing", "End card", "Audience fit"];
+const VERDICTS: [Verdict, string, string][] = [["worked", "Worked", "bg-mint text-white"], ["mixed", "Mixed", "bg-amber text-white"], ["didnt", "Didn't work", "bg-rose text-white"]];
+
+// After launch: the strategist says what worked and why. The agent checks it against our data and asks when it disagrees.
+function Feedback({ adId, fb, reload }: { adId: string; fb?: FeedbackItem; reload: () => Promise<unknown> }) {
+  const [open, setOpen] = useState(false);
+  const [verdict, setVerdict] = useState<Verdict | null>(null);
+  const [aspects, setAspects] = useState<string[]>([]);
+  const [comment, setComment] = useState("");
+  const [answers, setAnswers] = useState<string[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  async function send(body: unknown) {
+    setBusy(true); setErr("");
+    const d = await post(`/api/ad/${adId}/feedback`, body);
+    setBusy(false);
+    if (d.error) setErr(d.error); else { setOpen(false); setAnswers([]); await reload(); }
+  }
+  if (fb && !open) {
+    const tone = fb.status === "needs_clarity" ? "border-amber/40 bg-amber-soft" : "border-mint/40 bg-mint-soft";
+    return (
+      <div className={`mt-3 rounded-xl border p-3 text-xs ${tone}`}>
+        <div className="flex items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 font-semibold">{fb.status === "needs_clarity" ? <HelpCircle className="h-3.5 w-3.5 text-amber" /> : <CheckCircle2 className="h-3.5 w-3.5 text-mint" />}{fb.status === "needs_clarity" ? "This doesn't match our data" : "Learned"}</span>
+          <button className="text-muted underline" onClick={() => setOpen(true)}>New feedback</button>
+        </div>
+        <p className="mt-1 text-ink/70">You said it {fb.verdict === "didnt" ? "didn't work" : fb.verdict === "worked" ? "worked" : "was mixed"}{fb.comment ? `: “${fb.comment}”` : "."}</p>
+        {fb.status === "needs_clarity" ? (
+          <div className="mt-2 space-y-2">
+            {fb.conflicts.map((c, i) => <p key={i} className="rounded-lg bg-white/70 p-2"><b>{c.claim}</b> {c.evidence}</p>)}
+            {fb.questions.map((q, i) => (
+              <label key={i} className="block"><span className="font-medium">{q}</span>
+                <input className="input mt-1 py-1.5 text-xs" value={answers[i] ?? ""} onChange={(e) => { const a = [...answers]; a[i] = e.target.value; setAnswers(a); }} />
+              </label>
+            ))}
+            <button className="btn w-full" disabled={busy || !answers.some(Boolean)} onClick={() => send({ feedback_id: fb.id, answers })}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Send answers</button>
+          </div>
+        ) : (
+          <p className="mt-2 rounded-lg bg-white/70 p-2"><b>The planner will use:</b> {fb.learning} <span className="text-muted">(applies to {fb.scope})</span></p>
+        )}
+        {err && <p className="mt-1 text-rose">{err}</p>}
+      </div>
+    );
+  }
+  if (!open) return <button className="btn-ghost mt-2 w-full text-xs" onClick={() => setOpen(true)}><MessageSquareText className="h-4 w-4" /> After launch: what worked?</button>;
+  return (
+    <div className="mt-3 space-y-2 rounded-2xl bg-canvas p-3 text-xs">
+      <div className="flex items-center justify-between"><div className="label">How did this ad do?</div><button onClick={() => setOpen(false)}><X className="h-4 w-4 text-muted" /></button></div>
+      <div className="grid grid-cols-3 gap-1">{VERDICTS.map(([v, l, on]) => <button key={v} onClick={() => setVerdict(v)} className={`rounded-lg px-2 py-1.5 font-semibold ring-1 ring-line ${verdict === v ? on : "bg-white"}`}>{l}</button>)}</div>
+      <div className="flex flex-wrap gap-1">{ASPECTS.map((a) => <button key={a} onClick={() => setAspects(aspects.includes(a) ? aspects.filter((x) => x !== a) : [...aspects, a])} className={`pill ${aspects.includes(a) ? "bg-ink text-white" : "bg-white"}`}>{a}</button>)}</div>
+      <textarea className="input h-16 text-xs" placeholder="What worked or didn't, and why? e.g. hook too slow, client loved the croissant close-up" value={comment} onChange={(e) => setComment(e.target.value)} />
+      <p className="text-[11px] text-muted">We check this against the ad&apos;s results, this client&apos;s playbooks and market data. If it disagrees, we&apos;ll ask a quick question before the planner learns from it.</p>
+      <button className="btn w-full" disabled={!verdict || busy} onClick={() => send({ verdict, aspects, comment })}>{busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <MessageSquareText className="h-4 w-4" />} Save feedback</button>
+      {err && <p className="text-rose">{err}</p>}
+    </div>
   );
 }

@@ -1,6 +1,7 @@
 "use client";
 import Link from "next/link";
-import { BookMarked, ThumbsDown, ThumbsUp, Wand2 } from "lucide-react";
+import { BookMarked, CheckCircle2, HelpCircle, MessageSquareText, ThumbsDown, ThumbsUp, Wand2 } from "lucide-react";
+import type { FeedbackItem } from "@/lib/learnings";
 import PageHeader from "@/components/PageHeader";
 import { useClient } from "@/components/useClient";
 import { HOOK_TEMPLATES } from "@/lib/templates";
@@ -10,6 +11,7 @@ const tName = (id: string) => HOOK_TEMPLATES.find((t) => t.id === id)?.name ?? i
 export default function Playbooks() {
   const { client } = useClient();
   const m = client?.memory;
+  const fbs: FeedbackItem[] = (m as { feedback?: FeedbackItem[] } | undefined)?.feedback ?? [];
   return (
     <div className="space-y-6">
       <PageHeader kicker={client?.name} title="Playbooks and brand memory" sub="What this client has approved, rejected and saved. The planner reads all of it, so every batch starts closer to what the client wants." />
@@ -26,6 +28,19 @@ export default function Playbooks() {
             ))}
           </div>
         )}
+      </section>
+      <section className="card">
+        <div className="flex items-center gap-2"><MessageSquareText className="h-4 w-4 text-coral" /><h3 className="font-display font-bold">Feedback after launch</h3><span className="ml-auto text-xs text-muted">{fbs.filter((f) => f.status === "needs_clarity").length} waiting for an answer</span></div>
+        <p className="mt-1 text-sm text-muted">What the agency said worked or didn&apos;t. Feedback that disagrees with results, playbooks or market data waits for an answer, and the planner weighs it lightly until then.</p>
+        <ul className="mt-3 space-y-2">{fbs.slice().reverse().map((f) => (
+          <li key={f.id} className="flex gap-3 rounded-xl border border-line p-3 text-sm">
+            {f.status === "needs_clarity" ? <HelpCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-mint" />}
+            <div className="flex-1">
+              <div className="font-medium">{f.status === "needs_clarity" ? `Needs your answer: ${f.questions[0] ?? ""}` : f.learning}</div>
+              <div className="mt-1 flex flex-wrap items-center gap-1"><span className="pill">{tName(f.template)}</span><span className="pill">{f.angle}</span>{f.scope && f.status !== "needs_clarity" && <span className="pill">applies to {f.scope}</span>}<Link href={`/plan/${f.plan_id}`} className="text-xs text-brand underline">Open batch</Link></div>
+            </div>
+          </li>))}</ul>
+        {!fbs.length && <p className="mt-3 text-sm text-muted">No feedback yet. After ads run, open a batch and use “After launch: what worked?” on any reviewed ad.</p>}
       </section>
       <div className="grid gap-6 lg:grid-cols-2">
         <section className="card">

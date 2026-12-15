@@ -1,5 +1,6 @@
 // The planning half of the agent: brief -> plan (concepts, hooks, storyboard) -> critic -> code checks.
 import { z } from "zod";
+import { FeedbackItem, feedbackContext } from "./learnings";
 import { chatJSON, MODELS, VIDEO_PRICE_PER_S, IMAGE_PRICE, VOICE_PRICE_PER_CHAR } from "./openrouter";
 import { HOOK_TEMPLATES, ANGLES } from "./templates";
 import { intelContext, Winner } from "./intel";
@@ -56,7 +57,7 @@ export type Brand = {
   palette: Record<string, string>; font?: string; tone: string;
   dos: string[]; donts: string[]; cta: string; references?: string[];
 };
-export type Memory = { approved: MemItem[]; rejected: MemItem[]; playbooks: { name: string; hooks: MemItem[] }[] };
+export type Memory = { approved: MemItem[]; rejected: MemItem[]; playbooks: { name: string; hooks: MemItem[] }[]; feedback?: FeedbackItem[] };
 export type MemItem = { template: string; angle: string; line: string; note?: string };
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
@@ -92,6 +93,7 @@ function context(brand: Brand, memory: Memory, extra?: string) {
   const mem = [
     memory.approved.length ? `Hooks this client approved before:\n${memory.approved.slice(-8).map((m) => `- [${m.template}/${m.angle}] "${m.line}"${m.note ? ` (${m.note})` : ""}`).join("\n")}` : "",
     memory.rejected.length ? `Hooks this client rejected (avoid similar):\n${memory.rejected.slice(-8).map((m) => `- [${m.template}/${m.angle}] "${m.line}"${m.note ? ` (${m.note})` : ""}`).join("\n")}` : "",
+    feedbackContext(memory.feedback),
     memory.playbooks.length ? `Saved playbooks:\n${memory.playbooks.map((p) => `- ${p.name}: ${p.hooks.map((h) => h.template).join(", ")}`).join("\n")}` : "",
   ].filter(Boolean).join("\n\n");
   return `Brand kit:\n${JSON.stringify(brand, null, 1)}\n\nHook templates:\n${tmpl}\n\n${intelContext(brand.genre, WINNERS)}\n\n${mem || "No brand memory yet."}${extra ? `\n\n${extra}` : ""}`;
