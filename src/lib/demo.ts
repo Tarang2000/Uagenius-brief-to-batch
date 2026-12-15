@@ -4,6 +4,7 @@ import { db, logEvent } from "./supabase";
 import { estimateCost, Plan } from "./agent";
 import { intelInputs, loadWinners, getClient, uploadsSummary } from "./plans";
 import type { Attachment } from "./intake";
+import { BatchConfig, normConfig } from "./config";
 
 export const DEMO_SOURCE = process.env.DEMO_SOURCE_PLAN || "a73eb960-85d2-44ff-b374-0c8dac6f037b";
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -15,14 +16,20 @@ export async function demoSourceOf(planId: string): Promise<string | null> {
   return (data?.critic as { demo_source?: string } | null)?.demo_source ?? null;
 }
 
-export async function createDemoPlan(clientId: string, brief: string, parentId?: string, files: Attachment[] = []) {
+export async function createDemoPlan(clientId: string, brief: string, parentId?: string, files: Attachment[] = [], config?: Partial<BatchConfig>) {
   const { data: src, error } = await db().from("plans").select("plan, critic").eq("id", DEMO_SOURCE).single();
   if (error || !src?.plan) throw new Error("Demo source batch not found. Set DEMO_SOURCE_PLAN to a finished batch id.");
   await sleep(3000); // let the planning screen play
   const client = await getClient(clientId);
   const critic = { ...(src.critic ?? {}), demo_source: DEMO_SOURCE, inputs: { ...intelInputs(client.brand.genre, await loadWinners()), uploads: uploadsSummary(files) } };
-  const est = estimateCost(src.plan as Plan);
-  const { data: row, error: e2 } = await db().from("plans").insert({ client_id: clientId, brief, parent_id: parentId ?? null, plan: src.plan, critic, est_cost: est.total }).select().single();
+  // Demo replays the recorded batch (3 concepts, 5 hooks, 2 formats), so settings can only trim it.
+  const cfg = normConfig(config);
+  const base = src.plan as Plan;
+  const hooks = base.hooks.slice(0, Math.min(base.hooks.length, cfg.ideas * cfg.variants));
+  const plan: Plan = { ...base, hooks, concepts: base.concepts.filter((c) => hooks.some((h) => h.concept_id === c.id)), config: { ...cfg, ideas: hooks.length, variants: 1, concepts: new Set(hooks.map((h) => h.concept_id)).size } };
+  if (cfg.ideas * cfg.variants > base.hooks.length) (critic as Record<string, unknown>).summary = `Demo mode replays a recorded batch of ${base.hooks.length} hooks, so it shows ${base.hooks.length} here. Live mode plans all ${cfg.ideas * cfg.variants}.`;
+  const est = estimateCost(plan);
+  const { data: row, error: e2 } = await db().from("plans").insert({ client_id: clientId, brief, parent_id: parentId ?? null, plan, critic, est_cost: est.total }).select().single();
   if (e2) throw new Error(e2.message);
   const { data: evs } = await db().from("events").select("kind, model, cost, ms").eq("plan_id", DEMO_SOURCE).in("kind", ["plan", "critic"]);
   for (const e of evs ?? []) await logEvent({ plan_id: row.id, kind: e.kind, model: e.model, cost: Number(e.cost), ms: e.ms, detail: { demo: true } });

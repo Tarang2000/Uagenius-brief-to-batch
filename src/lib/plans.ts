@@ -1,6 +1,7 @@
 import { db, logEvent } from "./supabase";
 import { Brand, Memory, PlanRun, estimateCost, makePlan, setWinners } from "./agent";
 import { readBriefUrls, attachmentsText, Attachment } from "./intake";
+import { BatchConfig, normConfig } from "./config";
 import { SEED_WINNERS, Winner, INTEL_SOURCE, TOP_CREATIVES, BENCHMARKS, HOOK_TRENDS, genreKey } from "./intel";
 
 // Winners library: seed winners plus approved hooks from every client that consented to share.
@@ -34,7 +35,7 @@ export async function savePlanRun(planId: string, run: PlanRun) {
 // What the plan page shows under "What the agent read" for files attached in the brief box.
 export const uploadsSummary = (files: Attachment[] = []) => files.map((f) => ({ kind: f.kind, name: f.name, url: f.url, chars: f.chars }));
 
-export async function createPlan(clientId: string, brief: string, parentId?: string, extra?: string, files: Attachment[] = []) {
+export async function createPlan(clientId: string, brief: string, parentId?: string, extra?: string, files: Attachment[] = [], config?: Partial<BatchConfig>) {
   const client = await getClient(clientId);
   const { data: row, error } = await db().from("plans").insert({ client_id: client.id, brief, parent_id: parentId ?? null }).select().single();
   if (error) throw new Error(error.message);
@@ -44,7 +45,7 @@ export async function createPlan(clientId: string, brief: string, parentId?: str
   const pageImages = read.pages.map((p) => p.image).filter(Boolean) as string[];
   const upImages = files.filter((f) => f.kind === "image").map((f) => f.url);
   const brand = pageImages.length || upImages.length ? { ...client.brand, references: [...upImages, ...(client.brand.references ?? []), ...pageImages].slice(0, 4) } : client.brand;
-  const run = await makePlan(brief, brand, client.memory, [read.text, attachmentsText(files), extra].filter(Boolean).join("\n\n") || undefined, upImages);
+  const run = await makePlan(brief, brand, client.memory, [read.text, attachmentsText(files), extra].filter(Boolean).join("\n\n") || undefined, upImages, normConfig(config));
   (run.critic as Record<string, unknown>).inputs = { ...intelInputs(client.brand.genre, winners), pages: read.pages, uploads: uploadsSummary(files) };
   const est = await savePlanRun(row.id, run);
   return { id: row.id as string, est };

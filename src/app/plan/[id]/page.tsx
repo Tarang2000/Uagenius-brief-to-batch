@@ -6,6 +6,7 @@ import { HOOK_TEMPLATES } from "@/lib/templates";
 import AgentSteps from "@/components/AgentSteps";
 import { ArrowLeft, Check, CheckCircle2, ChevronRight, Clapperboard, Coins, Download, FileText, Flag, LineChart, Loader2, RefreshCw, Sparkles, ThumbsDown, ThumbsUp, Timer, Wand2, Wand, X, AlertTriangle, Info, BookMarked, Upload } from "lucide-react";
 import type { Plan } from "@/lib/agent";
+import { normConfig, FMT } from "@/lib/config";
 import type { FeedbackItem, Verdict } from "@/lib/learnings";
 import { MessageSquareText, HelpCircle } from "lucide-react";
 
@@ -40,7 +41,7 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
 
   const load = useCallback(async () => {
     const d = await fetch(`/api/plan/${id}`, { cache: "no-store" }).then((r) => r.json());
-    if (d.error) setErr(d.error); else { setS(d); setCap(Number(d.plan.budget_cap ?? 15)); }
+    if (d.error) setErr(d.error); else { setS(d); setCap(Math.max(Number(d.plan.budget_cap ?? 15), Math.ceil((d.est?.total ?? 0) * 1.5))); }
     return d as State;
   }, [id]);
   useEffect(() => { load(); }, [load]);
@@ -157,6 +158,21 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
                 </details>
               </div>
             </div>
+            {(() => {
+              const c = normConfig(p.config);
+              const fm = c.formats.map((f) => FMT[f].label).join(" + ");
+              return (
+                <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-canvas px-4 py-3 text-xs">
+                  <span className="font-semibold">Batch settings:</span>
+                  <span className="pill bg-white">{p.concepts.length} concept{p.concepts.length > 1 ? "s" : ""}</span>
+                  <span className="pill bg-white">{c.ideas} hook ideas × {c.variants} variant{c.variants > 1 ? "s" : ""} = {p.hooks.length} hooks</span>
+                  <span className="pill bg-white">{fm}</span>
+                  <span className="pill bg-white">{p.hooks.length * c.formats.length} ads</span>
+                  <span className="pill bg-white">{c.rounds} round{c.rounds > 1 ? "s" : ""} planned</span>
+                  <span className="pill bg-white">{c.perWinner} variants per winner</span>
+                </div>
+              );
+            })()}
             {s.plan.critic?.inputs && (
               <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-canvas px-4 py-3 text-xs">
                 <span className="font-semibold">What the agent read:</span>
@@ -372,7 +388,8 @@ function AdCard({ ad, p, scenes, planId, reload, fb }: { ad: Ad; p: Plan; scenes
     setBusy("scene"); await post(`/api/scene/${sc.id}/run`, { instruction: instr }); setInstr(""); setEdit(false); setBusy(""); reload();
   }
   async function review(approved: boolean) { setBusy("review"); await post(`/api/ad/${ad.id}/review`, { approved, note }); setBusy(""); reload(); }
-  async function more() { setBusy("more"); await post(`/api/plan/${planId}/more-hooks`, { hook_id: ad.hook_id, n: 2 }); setBusy(""); reload(); }
+  const perWinner = normConfig(p.config).perWinner;
+  async function more() { setBusy("more"); await post(`/api/plan/${planId}/more-hooks`, { hook_id: ad.hook_id, n: perWinner }); setBusy(""); reload(); }
 
   return (
     <div className={`card flex flex-col p-0 transition ${ad.approved === true ? "ring-2 ring-mint" : ad.approved === false ? "opacity-60" : flags.length ? "ring-2 ring-amber/60" : ""}`}>
@@ -417,7 +434,7 @@ function AdCard({ ad, p, scenes, planId, reload, fb }: { ad: Ad; p: Plan; scenes
               <button className="btn-ghost border-mint/40 text-mint hover:bg-mint-soft" disabled={!!busy} onClick={() => review(true)}><ThumbsUp className="h-4 w-4" /> Approve</button>
               <button className="btn-ghost border-rose/30 text-rose hover:bg-rose-soft" disabled={!!busy} onClick={() => review(false)}><ThumbsDown className="h-4 w-4" /> Reject</button>
               <button className="btn-ghost" onClick={() => setEdit(!edit)}><Wand2 className="h-4 w-4" /> Edit scene</button>
-              <button className="btn-ghost" disabled={!!busy} onClick={more}>{busy === "more" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} More hooks</button>
+              <button className="btn-ghost" disabled={!!busy} onClick={more}>{busy === "more" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} {perWinner} more like this</button>
             </div>
           </div>
         )}

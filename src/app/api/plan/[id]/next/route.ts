@@ -23,7 +23,9 @@ export async function POST(_: Request, { params }: Ctx) {
     }).sort((a, b) => b.ipm - a.ipm);
     if (!lines.length) return fail("Upload results first", 400);
     const extra = `Results from the previous batch for this game (best first). Double down on what won, drop what lost, and test one new idea:\n${lines.map((l) => l.text).join("\n")}`;
-    const r = (await demoSourceOf(id)) ? await createDemoPlan(p.client_id, p.brief, id) : await createPlan(p.client_id, p.brief, id, extra);
+    // The next round keeps the batch settings chosen in the brief box.
+    const cfg = plan.config;
+    const r = (await demoSourceOf(id)) ? await createDemoPlan(p.client_id, p.brief, id, [], cfg) : await createPlan(p.client_id, p.brief, id, extra, [], cfg);
     return ok(r);
   } catch (e) { return fail(e); }
 }

@@ -6,6 +6,7 @@ import { ArrowRight, Paperclip, ImagePlus, Loader2, FileText, Wand2, Clapperboar
 import { HOOK_TEMPLATES } from "@/lib/templates";
 import { HOOK_TRENDS, INTEL_SOURCE } from "@/lib/intel";
 import { useClient } from "@/components/useClient";
+import { DEFAULT_CONFIG, FMT, FmtKey, LIMITS, normConfig, quickEstimate, BatchConfig } from "@/lib/config";
 import BatchCard from "@/components/BatchCard";
 import AgentSteps from "@/components/AgentSteps";
 
@@ -33,6 +34,9 @@ export default function Home() {
   const [demo, setDemo] = useState(true);
   const [files, setFiles] = useState<{ kind: "image" | "doc"; name: string; url: string; text?: string; chars?: number }[]>([]);
   const [uploading, setUploading] = useState(0);
+  const [cfg, setCfg] = useState<BatchConfig>(DEFAULT_CONFIG);
+  const est = quickEstimate(cfg);
+  const setC = (patch: Partial<BatchConfig>) => setCfg((c) => normConfig({ ...c, ...patch }));
 
   useEffect(() => { if (client) setBrandText(JSON.stringify(client.brand, null, 2)); }, [client]);
   useEffect(() => {
@@ -61,7 +65,7 @@ export default function Home() {
 
   async function plan() {
     setBusy(true); setErr("");
-    const d = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: client?.id, brief, demo, files }) }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
+    const d = await fetch("/api/plan", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ client_id: client?.id, brief, demo, files, config: cfg }) }).then((r) => r.json()).catch((e) => ({ error: String(e) }));
     if (d.error) { setErr(d.error); setBusy(false); return; }
     router.push(`/plan/${d.id}`);
   }
@@ -80,7 +84,7 @@ export default function Home() {
           <div>
             <div className="inline-flex items-center gap-1.5 rounded-full bg-white/10 px-3 py-1 text-xs font-medium text-white/80"><Sparkles className="h-3.5 w-3.5" /> Brief-to-batch agent</div>
             <h1 className="mt-4 font-display text-4xl font-extrabold leading-[1.1] tracking-tight lg:text-5xl">Brief in.<br /><span className="bg-gradient-to-r from-[#b9a6ff] to-[#ffb199] bg-clip-text text-transparent">Test batch out.</span></h1>
-            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-white/70">Turn a client brief into 10 on-brand video ads built to test, with 5 hooks in 2 formats. You approve the plan once, then review only what the agent flags.</p>
+            <p className="mt-4 max-w-lg text-[15px] leading-relaxed text-white/70">Turn a client brief into 10 on-brand video ads built to test, by default 5 hooks in 2 formats, and you set the variant loop. You approve the plan once, then review only what the agent flags.</p>
             <div className="mt-6 flex flex-wrap gap-5 text-sm text-white/80">
               <span className="flex items-center gap-1.5"><Clock className="h-4 w-4 text-[#b9a6ff]" /> ~12 min per batch</span>
               <span className="flex items-center gap-1.5"><Coins className="h-4 w-4 text-[#ffb199]" /> ~$0.80 per ad</span>
@@ -148,12 +152,40 @@ export default function Home() {
                 <button key={c} className="rounded-full border border-dashed border-line px-3 py-1 text-xs text-muted hover:border-brand hover:text-brand" onClick={() => setBrief((b) => `${b}\n${c.replace("Add: ", "")}.`)}>+ {c.replace("Add: ", "")}</button>
               ))}
             </div>
-            <div className="mt-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-canvas p-4">
+            {/* Variant generation loop: what gets made from this brief and how it iterates */}
+            <div className="mt-6 rounded-2xl border border-line p-4">
+              <div className="flex items-center justify-between">
+                <div className="label">Variant loop</div>
+                <button className="text-xs text-muted hover:text-brand" onClick={() => setCfg(DEFAULT_CONFIG)}>Reset</button>
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-3">
+                <Stepper label="Hook ideas" hint="different openings to test" v={cfg.ideas} lim={LIMITS.ideas} on={(ideas) => setC({ ideas })} />
+                <Stepper label="Variants per hook" hint="same idea, new line or image" v={cfg.variants} lim={LIMITS.variants} on={(variants) => setC({ variants })} />
+                <Stepper label="Concepts (bodies)" hint="shared middles hooks lead into" v={cfg.concepts} lim={[1, Math.min(3, cfg.ideas)]} on={(concepts) => setC({ concepts })} />
+              </div>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <span className="mr-1 text-xs font-semibold text-muted">Formats</span>
+                {(Object.keys(FMT) as FmtKey[]).map((f) => {
+                  const on = cfg.formats.includes(f);
+                  return (
+                    <button key={f} title={FMT[f].where} onClick={() => setC({ formats: on ? cfg.formats.filter((x) => x !== f) : [...cfg.formats, f] })} className={`rounded-full border px-3 py-1 text-xs font-medium ${on ? "border-brand bg-brand-soft text-brand" : "border-line text-muted hover:border-brand"}`}>
+                      {on ? "✓ " : ""}{FMT[f].label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <Stepper label="Test rounds" hint="next round plans from results" v={cfg.rounds} lim={LIMITS.rounds} on={(rounds) => setC({ rounds })} />
+                <Stepper label="New variants per winner" hint={`"More like this" on a winning ad`} v={cfg.perWinner} lim={LIMITS.perWinner} on={(perWinner) => setC({ perWinner })} />
+              </div>
+              <p className="mt-3 text-xs text-muted">{cfg.ideas} ideas × {cfg.variants} variant{cfg.variants > 1 ? "s" : ""} = <b className="text-ink">{est.hooks} hooks</b> × {cfg.formats.length} format{cfg.formats.length > 1 ? "s" : ""} = <b className="text-ink">{est.ads} ads</b> per round. After results, round 2 keeps these settings, doubles down on winners and drops losers.</p>
+            </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-4 rounded-2xl bg-canvas p-4">
               <div className="flex gap-6 text-sm">
-                <div><div className="label">Output</div><div className="font-semibold">10 ads</div></div>
-                <div><div className="label">Formats</div><div className="font-semibold">9:16 · 16:9</div></div>
-                <div><div className="label">Est. cost</div><div className="font-semibold">~$8</div></div>
-                <div><div className="label">Budget cap</div><div className="font-semibold">$15</div></div>
+                <div><div className="label">Output</div><div className="font-semibold">{est.ads} ads</div></div>
+                <div><div className="label">Est. cost</div><div className="font-semibold">~${est.cost.toFixed(2)}</div></div>
+                <div><div className="label">Per ad</div><div className="font-semibold">~${est.perAd.toFixed(2)}</div></div>
+                <div><div className="label">Est. time</div><div className="font-semibold">~{est.minutes} min</div></div>
               </div>
               <div className="flex items-center gap-3">
                 <button type="button" onClick={() => setDemo(!demo)} className="flex items-center gap-2 text-sm" title="Demo mode replays the assets of a real batch so you can test the whole journey for free">
@@ -268,3 +300,19 @@ export default function Home() {
   );
 }
 
+
+function Stepper({ label, hint, v, lim, on }: { label: string; hint: string; v: number; lim: readonly [number, number]; on: (n: number) => void }) {
+  return (
+    <div className="rounded-xl bg-canvas px-3 py-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className="text-xs font-semibold">{label}</div>
+        <div className="flex items-center gap-1">
+          <button aria-label={`Fewer ${label}`} disabled={v <= lim[0]} onClick={() => on(v - 1)} className="grid h-6 w-6 place-items-center rounded-md border border-line bg-white text-sm disabled:opacity-40">−</button>
+          <span className="w-6 text-center text-sm font-bold tabular-nums">{v}</span>
+          <button aria-label={`More ${label}`} disabled={v >= lim[1]} onClick={() => on(v + 1)} className="grid h-6 w-6 place-items-center rounded-md border border-line bg-white text-sm disabled:opacity-40">+</button>
+        </div>
+      </div>
+      <div className="mt-0.5 text-[11px] text-muted">{hint}</div>
+    </div>
+  );
+}

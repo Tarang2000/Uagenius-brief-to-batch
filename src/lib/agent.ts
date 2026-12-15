@@ -4,6 +4,7 @@ import { FeedbackItem, feedbackContext } from "./learnings";
 import { chatJSON, MODELS, VIDEO_PRICE_PER_S, IMAGE_PRICE, VOICE_PRICE_PER_CHAR } from "./openrouter";
 import { HOOK_TEMPLATES, ANGLES } from "./templates";
 import { intelContext, Winner } from "./intel";
+import { BatchConfig, normConfig, shapeRules } from "./config";
 
 export const FORMATS = {
   "15": { aspect: "9:16" as const, label: "15s 9:16 (Reels/Shorts)", hook: 4, body: [8], end: 3 },
@@ -50,8 +51,11 @@ export const PlanSchema = z.object({
       hypothesis: str,
     }),
   ),
+  // Set by code from the brief box settings, never by the planner.
+  config: z.custom<BatchConfig>().optional(),
 });
 export type Plan = z.infer<typeof PlanSchema>;
+export const configOf = (plan: Plan) => normConfig(plan.config);
 export type Brand = {
   game: string; genre: string; description: string;
   palette: Record<string, string>; font?: string; tone: string;
@@ -62,15 +66,11 @@ export type MemItem = { template: string; angle: string; line: string; note?: st
 
 const words = (s: string) => s.trim().split(/\s+/).filter(Boolean).length;
 
-const PLANNER_SYSTEM = `You are the creative strategist inside UAgenius, an agent that turns a mobile game UA brief into a test batch of video ads.
+const PLANNER_SYSTEM_T = `You are the creative strategist inside UAgenius, an agent that turns a mobile game UA brief into a test batch of video ads.
 You plan; other models render. Your plan must be specific, filmable by a text-to-video model in short clips, and on-brand.
 
-Batch shape (fixed by the product, do not change):
-- Exactly 3 concepts (c1, c2, c3). Each concept is one creative idea with a body that every hook of that concept shares.
-- Exactly 5 hooks (h1..h5) spread as c1: 2, c2: 2, c3: 1. Hooks are the first 4 seconds and are what we are testing.
-- Every hook renders in two formats: 15s 9:16 (4s hook + 8s body + 3s end card) and 30s 16:9 (4s hook + 22s body + 4s end card).
-- body15 = exactly 1 shot (8s). body30 = exactly 3 shots (8s, 8s, 6s).
-- Each hook uses one template id from the list and one angle from: ${ANGLES.join(", ")}. Use at least 3 different templates and 3 different angles across the 5 hooks so the test teaches something.
+Batch shape (set by the strategist for this batch, do not change):
+__SHAPE__
 
 Writing rules:
 - Hook "line" is the on-screen caption and first spoken line: max 9 words.
@@ -84,6 +84,8 @@ Writing rules:
 - If something essential is missing from the brief, fill it with a sensible assumption and list it in inferred.assumptions. Set question to null unless a wrong guess would waste the batch.
 
 Return JSON: {"inferred":{"game","genre","audience","geo","networks":[],"tone","cta","assumptions":[]},"question":null,"concepts":[{"id","name","insight","hypothesis","body15":[{"visual","motion"}],"body30":[{"visual","motion"},{"visual","motion"},{"visual","motion"}],"vo15","vo30"}],"hooks":[{"id","concept_id","template","angle","line","visual","motion","hypothesis"}]}`;
+
+const plannerSystem = (c: BatchConfig) => PLANNER_SYSTEM_T.replace("__SHAPE__", shapeRules(c));
 
 let WINNERS: Winner[] = [];
 export function setWinners(w: Winner[]) { WINNERS = w; }
@@ -106,9 +108,10 @@ export function validatePlan(plan: Plan, brand: Brand): { plan: Plan; checks: Ch
   const checks: Check[] = [];
   const tIds = new Set<string>(HOOK_TEMPLATES.map((t) => t.id));
   const cIds = new Set(plan.concepts.map((c) => c.id));
-  if (plan.concepts.length !== 3) checks.push({ level: "block", msg: `Expected 3 concepts, got ${plan.concepts.length}` });
-  if (plan.hooks.length !== 5) checks.push({ level: plan.hooks.length < 1 ? "block" : "warn", msg: `Expected 5 hooks, got ${plan.hooks.length}` });
-  plan.hooks = plan.hooks.slice(0, 5);
+  const cfg = configOf(plan), want = cfg.ideas * cfg.variants;
+  if (plan.concepts.length !== cfg.concepts) checks.push({ level: plan.concepts.length < 1 ? "block" : "warn", msg: `Expected ${cfg.concepts} concepts, got ${plan.concepts.length}` });
+  if (plan.hooks.length !== want) checks.push({ level: plan.hooks.length < 1 ? "block" : "warn", msg: `Expected ${want} hooks, got ${plan.hooks.length}` });
+  plan.hooks = plan.hooks.slice(0, want);
   for (const h of plan.hooks) {
     if (!cIds.has(h.concept_id)) { checks.push({ level: "fixed", msg: `${h.id} pointed at unknown concept, moved to ${plan.concepts[0]?.id}` }); h.concept_id = plan.concepts[0]?.id; }
     if (!tIds.has(h.template)) { checks.push({ level: "fixed", msg: `${h.id} template "${h.template}" not in library, set to satisfying-merge` }); h.template = "satisfying-merge"; }
@@ -129,15 +132,17 @@ export function validatePlan(plan: Plan, brand: Brand): { plan: Plan; checks: Ch
   }
   const tpl = new Set(plan.hooks.map((h) => h.template)).size;
   const ang = new Set(plan.hooks.map((h) => h.angle)).size;
-  if (tpl < 3) checks.push({ level: "warn", msg: `Only ${tpl} hook templates used; the test will teach less` });
-  if (ang < 3) checks.push({ level: "warn", msg: `Only ${ang} angles used; the test will teach less` });
+  const need = Math.min(3, cfg.ideas);
+  if (tpl < need) checks.push({ level: "warn", msg: `Only ${tpl} hook templates used; the test will teach less` });
+  if (ang < need) checks.push({ level: "warn", msg: `Only ${ang} angles used; the test will teach less` });
   return { plan, checks };
 }
 
 export function estimateCost(plan: Plan) {
   let video = 0, images = 0, voice = 0;
   const hookP = VIDEO_PRICE_PER_S[MODELS.hookVideo], bodyP = VIDEO_PRICE_PER_S[MODELS.bodyVideo];
-  for (const f of Object.values(FORMATS)) {
+  const fmts = configOf(plan).formats;
+  for (const f of fmts.map((k) => FORMATS[k])) {
     video += plan.hooks.length * f.hook * hookP;
     images += plan.hooks.length * IMAGE_PRICE;
     video += plan.concepts.length * f.body.reduce((a, b) => a + b, 0) * bodyP;
@@ -145,11 +150,12 @@ export function estimateCost(plan: Plan) {
   }
   for (const h of plan.hooks) {
     const c = plan.concepts.find((x) => x.id === h.concept_id);
-    voice += ((h.line + (c?.vo15 ?? "")).length + (h.line + (c?.vo30 ?? "")).length) * VOICE_PRICE_PER_CHAR;
+    voice += ((fmts.includes("15") ? (h.line + (c?.vo15 ?? "")).length : 0) + (fmts.includes("30") ? (h.line + (c?.vo30 ?? "")).length : 0)) * VOICE_PRICE_PER_CHAR;
   }
-  const checks = 0.002 * (plan.hooks.length * 2 + plan.concepts.length * 4) * 2 + 0.003 * plan.hooks.length * 2; // keyframe + final QA vision checks
+  const scenesN = fmts.reduce((n, k) => n + plan.hooks.length + plan.concepts.length * FORMATS[k].body.length, 0);
+  const checks = 0.004 * scenesN + 0.006 * plan.hooks.length * fmts.length; // keyframe + final QA vision checks
   const total = video + images + voice + checks;
-  const ads = plan.hooks.length * 2;
+  const ads = plan.hooks.length * fmts.length;
   return { video, images, voice, checks, total, perAd: total / ads, ads };
 }
 
@@ -164,13 +170,13 @@ Return JSON {"score":1-10,"summary":"one sentence","issues":[{"target":"h2 | c1 
   });
 }
 
-async function callPlanner(text: string, images: string[] = []) {
+async function callPlanner(text: string, images: string[] = [], config: BatchConfig = normConfig()) {
   // Attached images go to the planner as image parts so it sees the game's real look.
   const user = images.length ? [{ type: "text" as const, text }, ...images.slice(0, 4).map((url) => ({ type: "image_url" as const, image_url: { url } }))] : text;
-  const r = await chatJSON<unknown>({ model: MODELS.planner, system: PLANNER_SYSTEM, user, maxTokens: 8000, temperature: 0.8 });
+  const r = await chatJSON<unknown>({ model: MODELS.planner, system: plannerSystem(config), user, maxTokens: 8000, temperature: 0.8 });
   const parsed = PlanSchema.safeParse(r.data);
   if (!parsed.success) throw new Error(`Planner returned an invalid plan: ${parsed.error.message.slice(0, 300)}`);
-  return { ...r, plan: parsed.data };
+  return { ...r, plan: { ...parsed.data, config } };
 }
 
 export type PlanRun = {
@@ -180,9 +186,9 @@ export type PlanRun = {
 };
 
 // Plan -> critic -> (one automatic revision if the critic found must-fix issues) -> code checks.
-export async function makePlan(brief: string, brand: Brand, memory: Memory, extra?: string, images: string[] = []): Promise<PlanRun> {
+export async function makePlan(brief: string, brand: Brand, memory: Memory, extra?: string, images: string[] = [], config: BatchConfig = normConfig()): Promise<PlanRun> {
   const steps: PlanRun["steps"] = [];
-  const p = await callPlanner(`${context(brand, memory, extra)}\n\nBrief from the agency strategist:\n${brief}`, images);
+  const p = await callPlanner(`${context(brand, memory, extra)}\n\nBrief from the agency strategist:\n${brief}`, images, config);
   steps.push({ kind: "plan", model: p.model, cost: p.cost, ms: p.ms });
   let plan = p.plan;
   const c = await critic(plan, brand);
@@ -191,7 +197,7 @@ export async function makePlan(brief: string, brand: Brand, memory: Memory, extr
   let revised = false;
   const mustFix = (review.issues ?? []).filter((i) => i.must_fix);
   if (mustFix.length) {
-    const r = await callPlanner(`${context(brand, memory, extra)}\n\nBrief:\n${brief}\n\nYour previous plan:\n${JSON.stringify(plan)}\n\nA reviewer found these must-fix issues. Fix them and keep everything else:\n${mustFix.map((i) => `- ${i.target}: ${i.issue} -> ${i.fix}`).join("\n")}`, images);
+    const r = await callPlanner(`${context(brand, memory, extra)}\n\nBrief:\n${brief}\n\nYour previous plan:\n${JSON.stringify(plan)}\n\nA reviewer found these must-fix issues. Fix them and keep everything else:\n${mustFix.map((i) => `- ${i.target}: ${i.issue} -> ${i.fix}`).join("\n")}`, images, config);
     steps.push({ kind: "revise(auto)", model: r.model, cost: r.cost, ms: r.ms });
     plan = r.plan;
     revised = true;
@@ -202,7 +208,7 @@ export async function makePlan(brief: string, brand: Brand, memory: Memory, extr
 }
 
 export async function revisePlan(brief: string, brand: Brand, memory: Memory, plan: Plan, note: string): Promise<PlanRun> {
-  const r = await callPlanner(`${context(brand, memory)}\n\nBrief:\n${brief}\n\nCurrent plan:\n${JSON.stringify(plan)}\n\nThe strategist asks for this change. Apply it and keep everything else the same:\n${note}`);
+  const r = await callPlanner(`${context(brand, memory)}\n\nBrief:\n${brief}\n\nCurrent plan:\n${JSON.stringify(plan)}\n\nThe strategist asks for this change. Apply it and keep everything else the same:\n${note}`, [], configOf(plan));
   const c = await critic(r.plan, brand);
   const v = validatePlan(r.plan, brand);
   return { plan: v.plan, critic: { ...c.data, checks: v.checks, revised: false }, steps: [{ kind: "revise", model: r.model, cost: r.cost, ms: r.ms }, { kind: "critic", model: c.model, cost: c.cost, ms: c.ms }] };
@@ -227,7 +233,7 @@ export function batchRows(plan: Plan, onlyHooks?: string[]) {
   const scenes: { key: string; role: string; concept_id: string; hook_id: string | null; format: Fmt; idx: number; duration: number; visual: string; motion: string; model: string }[] = [];
   const ads: { hook_id: string; concept_id: string; format: Fmt; scene_keys: string[]; vo_text: string }[] = [];
   const hooks = onlyHooks ? plan.hooks.filter((h) => onlyHooks.includes(h.id)) : plan.hooks;
-  for (const fmt of Object.keys(FORMATS) as Fmt[]) {
+  for (const fmt of configOf(plan).formats as Fmt[]) {
     const f = FORMATS[fmt];
     for (const c of plan.concepts) {
       const shots = fmt === "15" ? c.body15 : c.body30;

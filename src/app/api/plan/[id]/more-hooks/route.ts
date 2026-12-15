@@ -1,6 +1,6 @@
 // "More hooks like this winner": adds variants of one hook and queues their scenes and ads.
 import { db, logEvent } from "@/lib/supabase";
-import { moreHooks, batchRows, Plan } from "@/lib/agent";
+import { moreHooks, batchRows, Plan, configOf } from "@/lib/agent";
 import { getClient } from "@/lib/plans";
 import { ok, fail, Ctx } from "@/lib/http";
 import { demoSourceOf, demoMoreHooks } from "@/lib/demo";
@@ -14,7 +14,7 @@ export async function POST(req: Request, { params }: Ctx) {
     const { data: p } = await sb.from("plans").select("*").eq("id", id).single();
     const client = await getClient(p.client_id);
     const plan = p.plan as Plan;
-    const count = Math.min(Number(n ?? 2), 3);
+    const count = Math.min(Number(n ?? configOf(plan).perWinner), 4);
     const r = (await demoSourceOf(id)) ? { hooks: demoMoreHooks(plan, hook_id, count), cost: 0.02, ms: 9000, model: "anthropic/claude-opus-5.5" } : await moreHooks(plan, client.brand, hook_id, count);
     const fresh = r.hooks.filter((h) => !plan.hooks.some((x) => x.id === h.id));
     plan.hooks.push(...fresh);
