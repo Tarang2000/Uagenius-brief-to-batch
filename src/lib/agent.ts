@@ -235,6 +235,21 @@ export function batchRows(plan: Plan, onlyHooks?: string[]) {
   return { scenes, ads };
 }
 
+// Hex codes in prompts get painted into images as text, so palettes go to models as colour names.
+const NAMED: [string, number, number, number][] = [
+  ["white", 255, 255, 255], ["cream", 255, 244, 224], ["peach", 255, 159, 122], ["coral", 255, 127, 80], ["pink", 255, 182, 193],
+  ["red", 220, 50, 50], ["orange", 255, 165, 0], ["butter yellow", 255, 225, 120], ["mint green", 127, 216, 190], ["green", 60, 170, 80],
+  ["teal", 0, 128, 128], ["sky blue", 135, 206, 235], ["blue", 50, 90, 200], ["lavender", 200, 180, 240], ["purple", 120, 60, 170],
+  ["cocoa brown", 90, 62, 54], ["tan", 210, 180, 140], ["grey", 128, 128, 128], ["black", 20, 20, 20],
+];
+export function colourName(hex: string) {
+  const h = hex.replace("#", "");
+  if (!/^[0-9a-f]{6}$/i.test(h)) return hex;
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16));
+  return NAMED.reduce((best, c) => ((c[1] - r) ** 2 + (c[2] - g) ** 2 + (c[3] - b) ** 2 < (best[1] - r) ** 2 + (best[2] - g) ** 2 + (best[3] - b) ** 2 ? c : best))[0];
+}
+
 export function stylePrompt(brand: Brand) {
-  return `Art style: ${brand.description} Palette: ${Object.values(brand.palette).join(", ")}. Tone: ${brand.tone}. Polished mobile game 3D render, soft lighting.`;
+  const colours = [...new Set(Object.values(brand.palette).map(colourName))].join(", ");
+  return `Art style: ${brand.description} Colour palette: ${colours}. Tone: ${brand.tone}. Polished mobile game 3D render, soft lighting. No signs with writing, no labels, no letters anywhere.`;
 }

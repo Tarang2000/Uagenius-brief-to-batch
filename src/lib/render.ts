@@ -101,7 +101,10 @@ export async function renderAd(adId: string) {
     }
     const r = await chatJSON<{ score: number; flags: string[]; summary: string }>({
       model: MODELS.checker, temperature: 0, maxTokens: 400,
-      system: `You are the final QA pass on a mobile game video ad before a human strategist sees it. You get 4 frames: hook, start of body, mid body, end card. Score 1-10 for: hook frame grabs attention, captions readable and not covering the key action, visuals on-brand and consistent across scenes, nothing broken (garbled text inside the image, deformed objects), end card clear with CTA. Flags are short, specific problems a human should look at. Return JSON {"score":n,"flags":["..."],"summary":"one sentence"}`,
+      system: `You are the final QA pass on a mobile game video ad. A strategist only opens ads you flag, so flag only what they must act on before this ad can run. You get 4 frames: hook, start of body, mid body, end card.
+By design: captions appear in short chunks of a sentence (a fragment is normal), the end card is a fixed brand template, and visuals are stylised 3D renders of the game.
+Flag only: garbled text or letters inside the image, clearly deformed or melting objects, a caption that hides the main subject, visuals that contradict the hook line, anything off-brand or against the don'ts. At most 3 flags, each under 20 words. If nothing needs a human, return no flags.
+Score 1-10: 8+ ready to run, 6-7 fine with minor issues, 5 or less needs a fix. Return JSON {"score":n,"flags":["..."],"summary":"one sentence"}`,
       user: [{ type: "text", text: `Game: ${brand.game}. Hook: "${hook.line}". Brand don'ts: ${brand.donts.join("; ")}. Expected duration ${total}s, actual ${finalDur.toFixed(1)}s.` }, ...parts],
     });
     cost += r.cost;
