@@ -66,9 +66,11 @@ export async function chatJSON<T = unknown>(opts: {
       headers: headers(),
       body: JSON.stringify({
         model: opts.model,
-        max_tokens: opts.maxTokens ?? 4000,
+        max_tokens: Math.max(opts.maxTokens ?? 4000, 2000),
         temperature: opts.temperature ?? 0.7,
         usage: { include: true },
+        // Checks need no extended thinking; it also eats the max_tokens budget.
+        reasoning: opts.model === MODELS.planner ? { effort: "low" } : { enabled: false },
         messages: [
           { role: "system", content: opts.system + "\n\nReply with a single JSON object only. No markdown fences, no prose." },
           { role: "user", content: opts.user },
