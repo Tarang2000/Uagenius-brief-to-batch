@@ -29,6 +29,7 @@ export const MODELS = {
   altVideo: "bytedance/seedance-2.0-mini",
   voice: "elevenlabs/eleven-flash-v2.5",
   music: "google/lyria-3-clip-preview",
+  musicFallback: "google/lyria-3-pro-preview",
 };
 export const MUSIC_PRICE = 0.04; // per 30s clip (OpenRouter list price, 15 Dec 2026)
 
@@ -229,11 +230,17 @@ function collectAudio(v: unknown, out: { b64: string[]; fmt?: string }, key = ""
 }
 
 export async function music(prompt: string): Promise<Timed<{ bytes: Buffer; shape: string }>> {
+  // Clip model first; the full-song model if the clip model is rate-limited or fails.
+  try { return await musicOnce(MODELS.music, prompt, MUSIC_PRICE); }
+  catch (e) { const r = await musicOnce(MODELS.musicFallback, prompt, 0.08); return { ...r, shape: `fallback after: ${(e as Error).message.slice(0, 120)} | ${r.shape}` }; }
+}
+
+async function musicOnce(model: string, prompt: string, price: number): Promise<Timed<{ bytes: Buffer; shape: string }>> {
   const t0 = Date.now();
   const res = await fetch(`${BASE}/chat/completions`, {
     method: "POST",
     headers: headers(),
-    body: JSON.stringify({ model: MODELS.music, stream: true, modalities: ["text", "audio"], audio: { format: "mp3" }, messages: [{ role: "user", content: prompt }] }),
+    body: JSON.stringify({ model, stream: true, modalities: ["text", "audio"], audio: { format: "mp3" }, messages: [{ role: "user", content: prompt }] }),
   });
   const text = await res.text();
   if (!res.ok) throw new Error(`music ${res.status}: ${text.slice(0, 300)}`);
@@ -248,5 +255,5 @@ export async function music(prompt: string): Promise<Timed<{ bytes: Buffer; shap
   const shape = `${first.replace(/"[A-Za-z0-9+/=]{120,}"/g, '"<b64>"').slice(0, 500)} | pieces ${out.b64.length} fmt ${out.fmt ?? "?"}`;
   if (!out.b64.length) throw new Error(`music: no audio in stream ${shape}`);
   const bytes = Buffer.concat(out.b64.map((b) => Buffer.from(b, "base64")));
-  return { bytes, shape, cost: MUSIC_PRICE, ms: Date.now() - t0, model: MODELS.music };
+  return { bytes, shape, cost: price, ms: Date.now() - t0, model };
 }
