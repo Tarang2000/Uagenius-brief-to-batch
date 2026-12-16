@@ -35,7 +35,7 @@ export default function BrandKit() {
   const set = (patch: Partial<Brand>) => { setB({ ...b, ...patch }); setSaved(false); };
   return (
     <div className="space-y-6">
-      <PageHeader kicker={client.name} title="Brand kit" sub="Everything the agent must respect. It is sent with every plan, keyframe and QA check for this client.">
+      <PageHeader kicker={client.name} title="Brand kit" sub="The agent follows this on every plan, keyframe and check.">
         <button className="btn-brand" onClick={async () => { if (await save({ brand: b })) setSaved(true); }}>{saved ? <><Check className="h-4 w-4" /> Saved</> : "Save brand kit"}</button>
       </PageHeader>
       {err && <p className="rounded-xl bg-rose-soft p-3 text-sm text-rose">{err}</p>}

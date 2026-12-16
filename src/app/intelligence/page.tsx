@@ -15,7 +15,7 @@ export default function Intelligence() {
   const use = (txt: string) => `/?add=${encodeURIComponent(txt)}`;
   return (
     <div className="space-y-6">
-      <PageHeader kicker="Casual merge · US, UK · last 30 days" title="Intelligence" sub="What is winning in the genre right now. The planner reads all of this on every brief, so hooks start from patterns with evidence behind them.">
+      <PageHeader kicker="Casual merge · US, UK · last 30 days" title="Intelligence" sub="What is winning in the genre now. The planner reads it on every brief.">
         <span className="pill bg-amber-soft px-3 py-1 text-amber"><Database className="h-3.5 w-3.5" /> {INTEL_SOURCE}</span>
       </PageHeader>
 

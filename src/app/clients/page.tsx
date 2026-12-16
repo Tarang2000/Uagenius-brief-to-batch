@@ -27,7 +27,7 @@ export default function Clients() {
 
   return (
     <div className="space-y-6">
-      <PageHeader kicker="Pixel Growth Agency" title="Clients" sub="Each client has its own brand kit, brand memory and batches. Results from clients who consent feed the shared winners library.">
+      <PageHeader kicker="Pixel Growth Agency" title="Clients" sub="Each client has its own brand kit, memory and batches.">
         <button className="btn-brand" onClick={() => setOpen(true)}><Plus className="h-4 w-4" /> Add client</button>
       </PageHeader>
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">

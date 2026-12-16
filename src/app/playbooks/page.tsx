@@ -14,7 +14,7 @@ export default function Playbooks() {
   const fbs: FeedbackItem[] = (m as { feedback?: FeedbackItem[] } | undefined)?.feedback ?? [];
   return (
     <div className="space-y-6">
-      <PageHeader kicker={client?.name} title="Playbooks and brand memory" sub="What this client has approved, rejected and saved. The planner reads all of it, so every batch starts closer to what the client wants." />
+      <PageHeader kicker={client?.name} title="Our learnings" sub="What this client approved, rejected and saved. The planner reads it every batch." />
       <section className="space-y-3">
         <h2 className="font-display text-xl font-bold">Playbooks</h2>
         {!m?.playbooks.length ? <div className="card text-sm text-muted">No playbooks yet. Approve ads in a batch, then use “Save as playbook” at the bottom of the batch page.</div> : (

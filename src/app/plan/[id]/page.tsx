@@ -36,7 +36,7 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState("");
   const [cap, setCap] = useState(15);
-  const [auto, setAuto] = useState(true);
+  const auto = true;
   const inflight = useRef(new Set<string>());
   const lastPoll = useRef(new Map<string, number>());
 
@@ -118,18 +118,18 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
         </div>
         <Stepper stage={stage} />
       </div>
-      {s.plan.critic?.demo_source && <p className="flex items-center gap-2 rounded-xl border border-amber/30 bg-amber-soft px-4 py-2.5 text-sm"><Info className="h-4 w-4 shrink-0 text-amber" /><span><b>Demo mode.</b> This batch replays the assets, QA results and measured costs of a real run, so you can test the whole journey. No models are called and nothing is spent.</span></p>}
+      {s.plan.critic?.demo_source && <p className="flex items-center gap-2 rounded-xl border border-amber/30 bg-amber-soft px-4 py-2.5 text-sm"><Info className="h-4 w-4 shrink-0 text-amber" /><span><b>Demo:</b> replays a real run. Nothing is spent.</span></p>}
       {err && <p className="flex items-center gap-2 rounded-xl bg-rose-soft p-3 text-sm text-rose"><AlertTriangle className="h-4 w-4" /> {err}</p>}
 
       {(s.stated ?? []).length > 0 && (
         <section className="rounded-2xl border border-line bg-white px-5 py-4">
-          <div className="label">What the agent assumed · nothing is blocked</div>
-          <ul className="mt-2 space-y-2 text-sm">
+          <div className="label">Agent assumed</div>
+          <ul className="mt-2 space-y-1.5 text-sm">
             {s.stated!.map((a, i) => (
               <li key={i} className="flex items-start gap-2">
                 <Info className="mt-0.5 h-4 w-4 shrink-0 text-amber" />
-                <span className="flex-1"><b>Assumed:</b> {a.text} <span className="text-muted">{a.send}</span></span>
-                {a.action === "brand" && <Link href="/brand" className="shrink-0 text-xs font-semibold text-brand">Open brand kit</Link>}
+                <span className="flex-1" title={a.send}>{a.text}</span>
+                {a.action === "brand" && <Link href="/brand" className="shrink-0 text-xs font-semibold text-brand">Fix in brand kit</Link>}
                 {a.action === "replan" && <Link href="/" className="shrink-0 text-xs font-semibold text-brand">New batch</Link>}
                 {a.action === "rerender" && readyAds.length > 0 && (
                   <button className="shrink-0 text-xs font-semibold text-brand disabled:opacity-50" disabled={!!busy} onClick={() => act("rerender", async () => { for (const ad of readyAds) await post(`/api/ad/${ad.id}/render`); return {}; })}>
@@ -183,32 +183,23 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
             {(() => {
               const c = normConfig(p.config);
               const fm = c.formats.map((f) => FMT[f].label).join(" + ");
+              const inp = s.plan.critic?.inputs;
               return (
-                <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-canvas px-4 py-3 text-xs">
-                  <span className="font-semibold">Batch settings:</span>
-                  <span className="pill bg-white">{p.concepts.length} concept{p.concepts.length > 1 ? "s" : ""}</span>
-                  <span className="pill bg-white">{c.ideas} hook ideas × {c.variants} variant{c.variants > 1 ? "s" : ""} = {p.hooks.length} hooks</span>
-                  <span className="pill bg-white">{fm}</span>
-                  <span className="pill bg-white" title={QUALITY[c.quality].hint}>{QUALITY[c.quality].label} quality</span>
-                  <span className="pill bg-white">{p.hooks.length * c.formats.length} ads</span>
-                  <span className="pill bg-white">{c.rounds} round{c.rounds > 1 ? "s" : ""} planned</span>
-                  <span className="pill bg-white">{c.perWinner} variants per winner</span>
-                </div>
+                <details className="mt-4 rounded-2xl bg-canvas px-4 py-3 text-xs">
+                  <summary className="cursor-pointer font-semibold">{p.hooks.length} hooks × {fm} · {QUALITY[c.quality].label} quality{inp ? ` · read ${inp.trends} trends, ${inp.creatives} competitor ads, brand kit` : ""}</summary>
+                  <div className="mt-2 flex flex-wrap gap-1.5">
+                    <span className="pill bg-white">{p.concepts.length} concept{p.concepts.length > 1 ? "s" : ""}</span>
+                    <span className="pill bg-white">{c.ideas} ideas × {c.variants} variant{c.variants > 1 ? "s" : ""}</span>
+                    <span className="pill bg-white">{c.rounds} round{c.rounds > 1 ? "s" : ""}</span>
+                    <span className="pill bg-white">{c.perWinner} per winner</span>
+                    {inp && <span className="pill bg-white">{inp.benchmarks} benchmarks · {inp.winners} past winners</span>}
+                    {(inp?.pages ?? []).map((pg) => <span key={pg.url} className="pill bg-white" title={pg.url}>{pg.ok ? `link: ${pg.title?.slice(0, 40)}` : "link not readable"}</span>)}
+                    {(inp?.uploads ?? []).map((u) => <a key={u.url} href={u.url} target="_blank" rel="noreferrer" className="pill bg-white hover:text-brand">{u.kind === "image" ? "image" : "doc"}: {u.name}</a>)}
+                    {inp && <Link href="/intelligence" className="ml-auto font-semibold text-brand">Sources</Link>}
+                  </div>
+                </details>
               );
             })()}
-            {s.plan.critic?.inputs && (
-              <div className="mt-4 flex flex-wrap items-center gap-2 rounded-2xl bg-canvas px-4 py-3 text-xs">
-                <span className="font-semibold">What the agent read:</span>
-                <span className="pill bg-white">{s.plan.critic.inputs.trends} hook trends</span>
-                <span className="pill bg-white">{s.plan.critic.inputs.creatives} top competitor creatives</span>
-                <span className="pill bg-white">{s.plan.critic.inputs.benchmarks} network benchmarks</span>
-                <span className="pill bg-white">{s.plan.critic.inputs.winners} winners-library hooks</span>
-                <span className="pill bg-white">brand kit + memory</span>
-                {(s.plan.critic.inputs.pages ?? []).map((p) => <span key={p.url} className="pill bg-white" title={p.url}>{p.ok ? `link: ${p.title?.slice(0, 40)}` : "link not readable"}</span>)}
-                {(s.plan.critic.inputs.uploads ?? []).map((u) => <a key={u.url} href={u.url} target="_blank" rel="noreferrer" className="pill bg-white hover:text-brand">{u.kind === "image" ? "image" : "doc"}: {u.name}</a>)}
-                <Link href="/intelligence" className="ml-auto font-semibold text-brand">{s.plan.critic.inputs.source.split(" · ")[0]}</Link>
-              </div>
-            )}
             <div className="mt-5 flex flex-wrap items-center gap-3">
               <div className="relative min-w-64 flex-1">
                 <Wand className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted" />
@@ -236,7 +227,6 @@ export default function PlanPage({ params }: { params: Promise<{ id: string }> }
                 </div>
               </div>
               <div className="flex items-center gap-2">
-                <label className="flex items-center gap-1.5 text-sm text-muted"><input type="checkbox" className="accent-brand" checked={auto} onChange={(e) => setAuto(e.target.checked)} /> Auto-run</label>
                 <a className="btn-ghost" href={`/api/plan/${id}/manifest`}><Download className="h-4 w-4" /> Manifest</a>
               </div>
             </div>
@@ -291,8 +281,8 @@ function CostBox({ s }: { s: State }) {
   const rows = Object.entries(s.byKind).filter(([k]) => nice[k]);
   const max = Math.max(...rows.map(([, v]) => v.cost), 0.0001);
   return (
-    <div className="card">
-      <div className="flex items-center justify-between"><h3 className="font-display font-bold">Cost and latency, measured</h3><span className="text-sm text-muted">Total <b className="text-ink">${s.spent.toFixed(2)}</b></span></div>
+    <details className="card">
+      <summary className="flex cursor-pointer items-center justify-between"><h3 className="font-display font-bold">Cost and time, measured</h3><span className="text-sm text-muted">Total <b className="text-ink">${s.spent.toFixed(2)}</b></span></summary>
       <div className="mt-4 space-y-2.5">
         {rows.map(([k, v]) => (
           <div key={k} className="grid grid-cols-[180px_1fr_150px] items-center gap-3 text-sm">
@@ -302,7 +292,7 @@ function CostBox({ s }: { s: State }) {
           </div>
         ))}
       </div>
-    </div>
+    </details>
   );
 }
 
@@ -399,9 +389,10 @@ type Comment = { author: string; text: string; scene_key?: string; at: string };
 function AdCard({ ad, p, scenes, planId, reload, fb, comments = [] }: { ad: Ad; p: Plan; scenes: Scene[]; planId: string; reload: () => Promise<unknown>; fb?: FeedbackItem; comments?: Comment[] }) {
   const h = p.hooks.find((x) => x.id === ad.hook_id);
   const [edit, setEdit] = useState(false);
+  const [talk, setTalk] = useState(false);
   const [sceneKey, setSceneKey] = useState(ad.scene_keys[0]);
   const [instr, setInstr] = useState("");
-  const [note, setNote] = useState(ad.note ?? "");
+  const note = ad.note ?? "";
   const [busy, setBusy] = useState("");
   const flags = ad.qa?.flags ?? [];
   const mine = ad.scene_keys.map((k) => scenes.find((x) => x.key === k)).filter(Boolean) as Scene[];
@@ -447,23 +438,25 @@ function AdCard({ ad, p, scenes, planId, reload, fb, comments = [] }: { ad: Ad; 
         <div className="mt-2 flex flex-wrap gap-1"><span className="pill">{tmplName(h?.template ?? "")}</span><span className={`pill ${ANGLE_COLOR[h?.angle ?? ""] ?? ""}`}>{h?.angle}</span></div>
         {flags.length > 0 && (
           <div className="mt-3 rounded-xl bg-amber-soft p-2.5 text-xs text-ink/80">
-            <ul className="space-y-1">{flags.slice(0, 2).map((f, i) => <li key={i} className="flex gap-1.5"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-amber" /><span className="line-clamp-3">{f}</span></li>)}</ul>
-            {flags.length > 2 && <details className="mt-1"><summary className="cursor-pointer font-medium text-amber">{flags.length - 2} more</summary><ul className="mt-1 space-y-1">{flags.slice(2).map((f, i) => <li key={i} className="flex gap-1.5"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-amber" />{f}</li>)}</ul></details>}
+            <ul className="space-y-1">{flags.slice(0, 1).map((f, i) => <li key={i} className="flex gap-1.5"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-amber" /><span className="line-clamp-3">{f}</span></li>)}</ul>
+            {flags.length > 1 && <details className="mt-1"><summary className="cursor-pointer font-medium text-amber">{flags.length - 1} more</summary><ul className="mt-1 space-y-1">{flags.slice(1).map((f, i) => <li key={i} className="flex gap-1.5"><Flag className="mt-0.5 h-3 w-3 shrink-0 text-amber" />{f}</li>)}</ul></details>}
           </div>
         )}
         {(ad.qa?.notes ?? []).map((n, i) => <p key={i} className="mt-2 text-xs text-muted">{n}</p>)}
         {ad.status === "ready" && (
           <div className="mt-auto space-y-2 pt-4">
-            <input className="input py-1.5 text-xs" placeholder="Note for brand memory (optional)" value={note} onChange={(e) => setNote(e.target.value)} />
             <div className="grid grid-cols-2 gap-1.5">
               <button className="btn-ghost border-mint/40 text-mint hover:bg-mint-soft" disabled={!!busy} onClick={() => review(true)}><ThumbsUp className="h-4 w-4" /> Approve</button>
               <button className="btn-ghost border-rose/30 text-rose hover:bg-rose-soft" disabled={!!busy} onClick={() => review(false)}><ThumbsDown className="h-4 w-4" /> Reject</button>
-              <button className="btn-ghost" onClick={() => setEdit(!edit)}><Wand2 className="h-4 w-4" /> Edit scene</button>
-              <button className="btn-ghost" disabled={!!busy} onClick={more}>{busy === "more" ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />} {perWinner} more like this</button>
+              </div>
+            <div className="flex items-center gap-3 text-xs font-semibold text-muted">
+              <button className="flex items-center gap-1 hover:text-ink" onClick={() => setEdit(!edit)}><Wand2 className="h-3.5 w-3.5" /> Edit a scene</button>
+              <button className="flex items-center gap-1 hover:text-ink" onClick={() => setTalk(!talk)}><MessageSquareText className="h-3.5 w-3.5" /> Comment{comments.length ? ` (${comments.length})` : ""}</button>
+              <button className="ml-auto flex items-center gap-1 hover:text-ink" disabled={!!busy} onClick={more}>{busy === "more" ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Sparkles className="h-3.5 w-3.5" />} {perWinner} more</button>
             </div>
           </div>
         )}
-        {ad.status === "ready" && <Comments ad={ad} mine={mine} comments={comments} reload={reload} onUse={(c) => { setSceneKey(c.scene_key || ad.scene_keys[0]); setInstr(c.text); setEdit(true); }} />}
+        {ad.status === "ready" && (talk || comments.length > 0) && <Comments ad={ad} mine={mine} comments={comments} reload={reload} onUse={(c) => { setSceneKey(c.scene_key || ad.scene_keys[0]); setInstr(c.text); setEdit(true); }} />}
         {ad.status === "ready" && ad.approved !== null && <Feedback adId={ad.id} fb={fb} reload={reload} />}
         {edit && (
           <div className="mt-3 space-y-2 rounded-2xl bg-canvas p-3">
@@ -508,7 +501,7 @@ function Loop({ planId, p, ads, results, onNext }: { planId: string; p: Plan; ad
     <div className="grid gap-4 lg:grid-cols-[1fr_1.4fr]">
       <div className="card">
         <div className="flex items-center gap-2"><BookMarked className="h-4 w-4 text-brand" /><h3 className="font-display font-bold">Save as playbook</h3></div>
-        <p className="mt-1 text-sm text-muted">Keep the approved hooks as a starting point for this client’s next brief.</p>
+        <p className="mt-1 text-sm text-muted">Reuse the approved hooks on this client’s next brief.</p>
         <div className="mt-3 flex flex-wrap gap-1">{approvedHooks.length ? approvedHooks.map((h) => <span key={h} className="pill bg-mint-soft text-mint">{h.toUpperCase()} · {tmplName(p.hooks.find((x) => x.id === h)?.template ?? "")}</span>) : <span className="text-xs text-muted">Approve ads to add their hooks.</span>}</div>
         <div className="mt-3 flex gap-2">
           <input className="input" placeholder="Playbook name, e.g. Cosy merge Q1" value={pbName} onChange={(e) => setPbName(e.target.value)} />
@@ -517,8 +510,8 @@ function Loop({ planId, p, ads, results, onNext }: { planId: string; p: Plan; ad
       </div>
       <div className="card">
         <div className="flex items-center justify-between"><div className="flex items-center gap-2"><LineChart className="h-4 w-4 text-coral" /><h3 className="font-display font-bold">Results → next round</h3></div><span className="pill bg-amber-soft text-amber">mock feedback</span></div>
-        <p className="mt-1 text-sm text-muted">Paste the manifest back with impressions, installs and spend. The next plan doubles down on what won.</p>
-        <textarea className="input mt-3 h-20 font-mono text-[11px]" value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="ad_id,file,format,…,impressions,installs,spend" />
+        <p className="mt-1 text-sm text-muted">Add results, then plan the next round around the winners.</p>
+        {csv && <textarea className="input mt-3 h-20 font-mono text-[11px]" value={csv} onChange={(e) => setCsv(e.target.value)} placeholder="ad_id,file,format,…,impressions,installs,spend" />}
         <div className="mt-3 flex flex-wrap gap-2">
           <button className="btn-ghost" onClick={mock}><Sparkles className="h-4 w-4" /> Fill with mock results</button>
           <button className="btn-ghost" disabled={!csv || !!busy} onClick={async () => { setBusy("up"); const d = await post(`/api/plan/${planId}/results`, { csv }); setMsg(d.error ?? `Stored ${d.rows} result rows.`); setBusy(""); }}><Upload className="h-4 w-4" /> Upload results</button>
@@ -640,7 +633,7 @@ function Feedback({ adId, fb, reload }: { adId: string; fb?: FeedbackItem; reloa
 function Comments({ ad, mine, comments, reload, onUse }: { ad: Ad; mine: Scene[]; comments: Comment[]; reload: () => Promise<unknown>; onUse: (c: Comment) => void }) {
   const [text, setText] = useState("");
   const [author, setAuthor] = useState<"strategist" | "client">("client");
-  const [scene, setScene] = useState("");
+  const scene = "";
   const [busy, setBusy] = useState(false);
   const label = (k?: string) => { const sc = mine.find((m) => m.key === k); return sc ? `${sc.role} ${sc.idx + 1}` : ""; };
   async function send() {
@@ -649,31 +642,24 @@ function Comments({ ad, mine, comments, reload, onUse }: { ad: Ad; mine: Scene[]
   }
   return (
     <div className="mt-3 rounded-2xl border border-line p-3">
-      <div className="flex items-center gap-1.5 text-xs font-semibold"><MessageSquareText className="h-3.5 w-3.5 text-brand" /> Review comments {comments.length > 0 && <span className="pill">{comments.length}</span>}</div>
-      {comments.length > 0 && (
-        <ul className="mt-2 space-y-2">
+            {comments.length > 0 && (
+        <ul className="mb-2 space-y-2">
           {comments.map((c, i) => (
             <li key={i} className="rounded-xl bg-canvas p-2 text-xs">
               <div className="flex items-center gap-1.5">
                 <span className={`rounded px-1.5 py-0.5 text-[10px] font-bold uppercase ${c.author === "client" ? "bg-coral/15 text-coral" : "bg-brand-soft text-brand"}`}>{c.author}</span>
                 {c.scene_key && <span className="text-[10px] text-muted">on {label(c.scene_key)}</span>}
-                <button className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-brand" onClick={() => onUse(c)} title="Open the scene editor with this comment as the instruction"><Wand2 className="h-3 w-3" /> Make it a scene edit</button>
+                <button className="ml-auto flex items-center gap-1 text-[11px] font-semibold text-brand" onClick={() => onUse(c)} title="Open the scene editor with this comment as the instruction"><Wand2 className="h-3 w-3" /> Turn into edit</button>
               </div>
               <p className="mt-1">{c.text}</p>
             </li>
           ))}
         </ul>
       )}
-      <div className="mt-2 flex gap-1.5">
+      <div className="flex gap-1.5">
         <select className="input w-auto py-1 text-[11px]" value={author} onChange={(e) => setAuthor(e.target.value as "strategist" | "client")} aria-label="Comment as">
           <option value="client">Client</option><option value="strategist">Strategist</option>
         </select>
-        <select className="input w-auto py-1 text-[11px]" value={scene} onChange={(e) => setScene(e.target.value)} aria-label="Scene">
-          <option value="">Whole ad</option>
-          {mine.map((m) => <option key={m.key} value={m.key}>{m.role} {m.idx + 1}</option>)}
-        </select>
-      </div>
-      <div className="mt-1.5 flex gap-1.5">
         <input className="input py-1.5 text-xs" placeholder="e.g. make the croissant golden, not pale" value={text} onChange={(e) => setText(e.target.value)} onKeyDown={(e) => e.key === "Enter" && send()} />
         <button className="btn-ghost px-2.5 py-1 text-xs" disabled={busy || !text.trim()} onClick={send}>{busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : "Post"}</button>
       </div>

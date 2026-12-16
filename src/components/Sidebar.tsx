@@ -2,16 +2,14 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
-import { Sparkles, Wand2, Layers, Palette, TrendingUp, BookMarked, Users, ChevronsUpDown, Coins, Gift } from "lucide-react";
+import { Sparkles, Wand2, Layers, Palette, TrendingUp, ChevronsUpDown, Coins, Gift } from "lucide-react";
 import { getClientId, setClientId } from "./useClient";
 
 const NAV = [
   { href: "/", label: "New batch", icon: Wand2 },
   { href: "/batches", label: "Batches", icon: Layers },
-  { href: "/clients", label: "Clients", icon: Users },
-  { href: "/brand", label: "Brand kit", icon: Palette },
-  { href: "/intelligence", label: "Intelligence", icon: TrendingUp },
-  { href: "/playbooks", label: "Playbooks", icon: BookMarked },
+  { href: "/brand", label: "Clients & brand", icon: Palette, also: ["/clients"] },
+  { href: "/intelligence", label: "Insights", icon: TrendingUp, also: ["/playbooks"] },
 ];
 
 export function Logo() {
@@ -57,8 +55,8 @@ export default function Sidebar() {
         </div>
       </div>
       <nav className="mt-5 space-y-1">
-        {NAV.map(({ href, label, icon: Icon }) => {
-          const active = href === "/" ? path === "/" : path.startsWith(href) || (href === "/batches" && path.startsWith("/plan"));
+        {NAV.map(({ href, label, icon: Icon, ...rest }) => {
+          const active = href === "/" ? path === "/" : path.startsWith(href) || ("also" in rest && (rest.also as string[]).some((a) => path.startsWith(a))) || (href === "/batches" && path.startsWith("/plan"));
           return (
             <Link key={label} href={href} className={`flex items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition ${active ? "bg-brand-soft text-brand" : "text-ink/70 hover:bg-canvas hover:text-ink"}`}>
               <Icon className="h-4 w-4" /> {label}

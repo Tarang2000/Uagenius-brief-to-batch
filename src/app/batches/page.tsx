@@ -15,7 +15,7 @@ export default function Batches() {
   const ads = plans.reduce((a, p) => a + p.ads_ready, 0);
   return (
     <div className="space-y-6">
-      <PageHeader kicker={client?.name} title="Batches" sub="Every test batch for this client, newest first.">
+      <PageHeader kicker={client?.name} title="Batches" sub="Newest first.">
         <Link href="/" className="btn-brand"><Plus className="h-4 w-4" /> New batch</Link>
       </PageHeader>
       <div className="grid gap-3 sm:grid-cols-3">
